@@ -1,0 +1,34 @@
+# Volume Tools
+
+Windows x64 desktop audio controls written in Rust. The app includes a 3D stage, equalizer, local and online speech translation, speech synthesis, wallpaper and display controls.
+
+[Latest installer](https://github.com/crzyprty/Volume-Tools/releases/latest) · [Build status](https://github.com/crzyprty/Volume-Tools/actions/workflows/release.yml) · [Çalışma günlüğü](docs/journal.md) · [Komut günlüğü](docs/console.md) · [AI handoff](AGENTS.md)
+
+## Windows audio
+
+System-wide boost, spatial processing and EQ need a functioning Volume Tools virtual output. The installer does not install a driver or change Windows test mode. [Driver work](driver/README.md) remains open. Changing the stage while the route is inactive edits its settings without processing system audio. Start at a low playback level.
+
+Live dubbing can capture other applications independently via Windows process loopback on supported systems. It excludes this process to avoid translating its own speech. Local mode stores selected models in `%LOCALAPPDATA%\Volume Tools\models`. Online translation sends recognized text to the chosen service. See [privacy information](assets/privacy.html).
+
+## Reproduce the build
+
+Use Windows x64, Visual Studio C++ build tools and a Windows SDK, current stable Rust MSVC, CMake, LLVM/libclang, Git and Inno Setup 6. For browser checks install Node.js 22+ and Chrome. Run in Developer PowerShell from the repo root.
+
+```powershell
+git clone https://github.com/crzyprty/Volume-Tools.git
+Set-Location Volume-Tools
+./.agents/qa.ps1 prepare
+./scripts/prepare-ort.ps1
+npm ci --ignore-scripts
+./.agents/qa.ps1 web
+./.agents/qa.ps1 rust
+./.agents/qa.ps1 setup
+```
+
+The setup script prepares hash-verified Silero VAD and ONNX Runtime inputs and builds the separate locked ASR worker. Both installers are written to `../dist/` alongside the checkout. Only the main installer and checksum belong in Releases. Unsigned builds can trigger Windows publisher warnings.
+
+## Maintenance
+
+Start each change from the latest main branch. Record decisions, test failures, repairs and remaining work in [the journal](docs/journal.md). Use [the QA guide](.agents/skills/volume-tools-qa/SKILL.md) for native changes and [the Playwright guide](.agents/skills/volume-tools-web-e2e/SKILL.md) for HTML surfaces. Increment the application and worker versions, both lockfiles, PE metadata and Inno version before publishing a new build. The release workflow checks the installer version and runs after pushes to main. It refuses to replace a previously released tag with another commit. Documentation-only changes do not produce an installer.
+
+See [LICENSE](LICENSE) and [third-party notices](licenses/THIRD_PARTY_NOTICES.txt).
