@@ -1,0 +1,375 @@
+//! Linked output dynamics. All buffers and filter coefficients are prepared at route creation.
+use audiophile_engine::dsp::Biquad;
+use std::f64::consts::{FRAC_1_SQRT_2 as Q, TAU};
+const N: usize = 8;
+// Reserve ~1.6 dB for reconstruction at an abrupt stream stop. The detector
+// can see future samples during playback but can't predict a device cut.
+const CEILING: f64 = 0.83;
+const MAX_GAIN: f64 = 100_000.;
+#[derive(Clone, Copy)]
+struct Split {
+    lp: [Biquad; 2],
+    hp: [Biquad; 2],
+}
+impl Split {
+    fn new(hz: f64, rate: f64) -> Self {
+        Self {
+            lp: [Biquad::low_pass(hz, rate, Q); 2],
+            hp: [Biquad::high_pass(hz, rate, Q); 2],
+        }
+    }
+    fn run(&mut self, x: f64) -> (f64, f64) {
+        let l = self.lp[0].process(x);
+        let h = self.hp[0].process(x);
+        (self.lp[1].process(l), self.hp[1].process(h))
+    }
+}
+fn bell(rate: f64, hz: f64, q: f64, db: f64) -> Biquad {
+    let (s, c) = (TAU * hz / rate).sin_cos();
+    let a = 10f64.powf(db / 40.);
+    let alpha = s / (2. * q);
+    Biquad::from_raw(
+        1. + alpha * a,
+        -2. * c,
+        1. - alpha * a,
+        1. + alpha / a,
+        -2. * c,
+        1. - alpha / a,
+    )
+}
+
+#[derive(Clone, Copy)]
+struct Bands {
+    tone: [Biquad; 4],
+    low: Split,
+    high: Split,
+    align: Split,
+}
+impl Bands {
+    fn new(rate: f64) -> Self {
+        let high = Split::new(3500., rate);
+        Self {
+            tone: [
+                Biquad::high_pass(24., rate, Q),
+                bell(rate, 260., 1.5, -0.8),
+                bell(rate, 1100., 2.2, -0.4),
+                bell(rate, 2800., 1.1, 0.8),
+            ],
+            low: Split::new(250., rate),
+            high,
+            align: high,
+        }
+    }
+    fn run(&mut self, mut x: f64) -> [f64; 3] {
+        for f in &mut self.tone {
+            x = f.process(x);
+        }
+        let (low, rest) = self.low.run(x);
+        let (mid, hi) = self.high.run(rest);
+        // Match the phase of the second LR4 crossover on the bass branch.
+        let (u, v) = self.align.run(low);
+        [u + v, mid, hi]
+    }
+}
+
+pub(crate) struct Master {
+    rate: f64,
+    filters: [Bands; N],
+    envelope: [f64; 3],
+    power: f64,
+    crest_power: f64,
+    blend: f64,
+    rms_step: f64,
+    attack: f64,
+    release: f64,
+    level: f64,
+    lag: Box<[[f64; N]]>,
+    pos: usize,
+    history: [[f64; 12]; N],
+    limits: Box<[f64]>,
+    limit_pos: usize,
+    limit_sum: f64,
+    hold: usize,
+    held_peak: f64,
+    recent_peak: f64,
+    previous_peak: f64,
+    window_left: usize,
+    transient_decay: f64,
+    duck: f64,
+    channels: usize,
+    pub reduction: f32,
+}
+
+impl Master {
+    pub fn new(rate: f64) -> Self {
+        let lookahead = (rate * 0.001).ceil().max(1.) as usize;
+        Self {
+            rate,
+            filters: [Bands::new(rate); N],
+            envelope: [0.; 3],
+            power: 0.,
+            crest_power: 0.,
+            blend: 0.,
+            rms_step: 1. - (-1. / (0.12 * rate)).exp(),
+            attack: 1. - (-1. / (0.003 * rate)).exp(),
+            release: 1. - (-1. / (0.09 * rate)).exp(),
+            level: 1.,
+            lag: vec![[0.; N]; lookahead + 12].into_boxed_slice(),
+            pos: 0,
+            history: [[0.; 12]; N],
+            limits: vec![0.; lookahead].into_boxed_slice(),
+            limit_pos: 0,
+            limit_sum: 0.,
+            hold: 0,
+            held_peak: 0.,
+            recent_peak: 0.,
+            previous_peak: 0.,
+            window_left: 0,
+            transient_decay: (-1. / (rate * 0.0035)).exp(),
+            duck: 1.,
+            channels: 0,
+            reduction: 0.,
+        }
+    }
+    pub fn reset(&mut self) {
+        self.filters = [Bands::new(self.rate); N];
+        self.envelope = [0.; 3];
+        self.power = 0.;
+        self.crest_power = 0.;
+        self.blend = 0.;
+        self.level = 1.;
+        self.lag.fill([0.; N]);
+        self.pos = 0;
+        self.history = [[0.; 12]; N];
+        self.limits.fill(0.);
+        self.limit_pos = 0;
+        self.limit_sum = 0.;
+        self.hold = 0;
+        self.held_peak = 0.;
+        self.recent_peak = 0.;
+        self.previous_peak = 0.;
+        self.window_left = 0;
+        self.duck = 1.;
+        self.reduction = 0.;
+    }
+
+    // Four ITU FIR phases, including the 11 samples from the previous packets.
+    fn protect(&mut self, x: &[f64], out: &mut [f32], gain: f64, decay: f64) -> f64 {
+        let mut peak = 0f64;
+        for (&sample, h) in x.iter().zip(&mut self.history) {
+            peak = peak.max(sample.abs());
+            h.copy_within(1.., 0);
+            h[11] = sample;
+            let mut p = [0.; 4];
+            for (i, [a, b]) in super::meter::FIR.iter().enumerate() {
+                p[0] += h[i] * f64::from(*a);
+                p[1] += h[i] * f64::from(*b);
+                p[2] += h[11 - i] * f64::from(*b);
+                p[3] += h[11 - i] * f64::from(*a);
+            }
+            for v in p {
+                peak = peak.max(v.abs() / 8192.);
+            }
+        }
+        // Detect before gain. A loud transient must not leave a gain-dependent
+        // attenuation behind when the user moves the slider back to unity.
+        // Keep a bounded 6-12 ms record of what is still playing, independent
+        // of packet size. A single impulse must not set the level of later speech.
+        if self.window_left == 0 {
+            self.previous_peak = self.recent_peak;
+            self.recent_peak = 0.;
+            self.window_left = (self.rate * 0.006).ceil() as usize;
+        }
+        self.window_left -= 1;
+        self.recent_peak = self.recent_peak.max(peak);
+        if peak >= self.held_peak {
+            self.held_peak = peak;
+            self.hold = (self.rate * 0.010) as usize + self.lag.len() + 12;
+        } else if self.hold > 0 {
+            self.hold -= 1;
+        } else {
+            // Only accelerate recovery above the recent program peaks. Keep
+            // the slow release for sustained tones and near the normal envelope.
+            let body = self.previous_peak.max(self.recent_peak);
+            let normal = self.held_peak * decay;
+            let transient = (self.held_peak * self.transient_decay).max(1.04 * body);
+            self.held_peak = normal.min(transient).max(peak);
+        }
+        // Smooth the common channel limit over the lookahead. The extra 12
+        // delayed frames let all FIR phases contribute before a peak is played.
+        let limit = gain.min(CEILING / self.held_peak.max(CEILING / MAX_GAIN));
+        self.limit_sum += limit - self.limits[self.limit_pos];
+        self.limits[self.limit_pos] = limit;
+        self.limit_pos = (self.limit_pos + 1) % self.limits.len();
+        let delayed = &mut self.lag[self.pos];
+        let applied = (self.limit_sum / self.limits.len() as f64).max(0.);
+        let ratio = if gain > 0. { limit / gain } else { 1. };
+        for (i, y) in out.iter_mut().enumerate() {
+            *y = (delayed[i] * applied * self.duck).clamp(-CEILING, CEILING) as f32;
+            delayed[i] = x[i];
+        }
+        self.pos = (self.pos + 1) % self.lag.len();
+        ratio
+    }
+
+    pub fn process(
+        &mut self,
+        data: &mut [f32],
+        channels: usize,
+        start: f32,
+        end: f32,
+        restore: bool,
+        mask: f32,
+    ) -> (f32, u32) {
+        if !(1..=N).contains(&channels) || data.is_empty() {
+            return (0., 0);
+        }
+        if self.channels != channels {
+            self.reset();
+            self.channels = channels;
+        }
+        // Apply the dub dip after dynamics so normalization cannot undo it.
+        // At the Auto/100 setting music is lowered 12 dB while TTS plays separately.
+        let duck_target = 10f64.powf(-0.6 * f64::from(mask.clamp(0., 1.)));
+        let duck_attack = 1. - (-1. / (self.rate * 0.012)).exp();
+        let mut peak = 0f32;
+        let mut minimum = 1f64;
+        let step = f64::from(end - start) / (data.len() / channels) as f64;
+        let mut gain = f64::from(start);
+        let fade = 1. / (self.rate * 0.015);
+        // Recover faster between accents as the slider rises. Keep a longer
+        // release at ordinary levels to preserve dynamics and avoid pumping.
+        let boost = (f64::from(end).max(1.).log10() / 2.5).clamp(0., 2.);
+        let recovery_seconds = 0.090 - 0.069 * boost.min(1.) - 0.003 * (boost - 1.).max(0.);
+        let decay = (-1. / (self.rate * recovery_seconds)).exp();
+        let crest_step = 1. - (-1. / (self.rate * 0.042)).exp();
+        for frame in data.chunks_exact_mut(channels) {
+            gain += step;
+            let mut x = [0.; N];
+            for (s, v) in frame.iter().zip(&mut x) {
+                *v = if s.is_finite() {
+                    f64::from(*s).clamp(-8., 8.)
+                } else {
+                    0.
+                };
+            }
+            self.blend = (self.blend + if restore { fade } else { -fade }).clamp(0., 1.);
+            if self.blend > 0. {
+                let mut bands = [[0.; 3]; N];
+                let mut top = [0f64; 3];
+                let mut energy = 0.;
+                for i in 0..channels {
+                    energy += x[i] * x[i];
+                    bands[i] = self.filters[i].run(x[i]);
+                    for (max, b) in top.iter_mut().zip(bands[i]) {
+                        *max = max.max(b.abs());
+                    }
+                }
+                self.power += self.rms_step * (energy / channels as f64 - self.power);
+                // Bounded RMS levelling, gated to avoid raising background noise in pauses.
+                let rms = self.power.sqrt();
+                let desired = if rms > 0.001 {
+                    (0.14 / rms).clamp(1., 2.)
+                } else {
+                    1.
+                };
+                self.level += self.rms_step * (desired - self.level);
+                let mut scale = [0.; 3];
+                for i in 0..3 {
+                    let v = &mut self.envelope[i];
+                    *v += (top[i] - *v)
+                        * if top[i] > *v {
+                            self.attack
+                        } else {
+                            self.release
+                        };
+                    let threshold = [0.30, 0.23, 0.16][i];
+                    scale[i] = (threshold / v.max(threshold)).sqrt();
+                }
+                for i in 0..channels {
+                    let wet =
+                        (bands[i][0] * scale[0] + bands[i][1] * scale[1] + bands[i][2] * scale[2])
+                            * self.level;
+                    x[i] += self.blend * (wet - x[i]);
+                }
+            }
+            // A peak-only limiter held the whole mix down after each drum hit.
+            // Tame only crests above both the requested headroom and the recent
+            // signal body. One smooth knee for every channel preserves imaging.
+            let crest = x[..channels].iter().fold(0.0_f64, |p,v| p.max(v.abs()));
+            self.crest_power += crest_step * (crest*crest - self.crest_power);
+            if gain > 1. {
+                let knee = (2.25*self.crest_power.sqrt()).max(0.06).max(CEILING/gain);
+                if crest > knee {
+                    let excess = crest-knee;
+                    let compressed = knee + excess/(1.+excess/knee);
+                    let amount = (1.-1./gain).min(0.95);
+                    let scale = 1. + amount*(compressed/crest-1.);
+                    for v in &mut x[..channels] { *v *= scale; }
+                }
+            }
+            self.duck += (duck_target - self.duck)
+                * if duck_target < self.duck {
+                    duck_attack
+                } else {
+                    self.release
+                };
+            minimum = minimum.min(self.protect(&x[..channels], frame, gain, decay));
+            for s in frame {
+                peak = peak.max(s.abs());
+            }
+        }
+        self.reduction = (-20. * minimum.log10()) as f32;
+        (peak, 0)
+    }
+}
+
+use audiophile_engine::{
+    NeuralBackend, NeuralError, NeuralFrame, NeuralWorker, OnnxModelSpec, OnnxProfile,
+    OrtNeuralBackend,
+};
+
+struct OptionalModel {
+    spec: OnnxModelSpec,
+    backend: Option<OrtNeuralBackend>,
+}
+impl NeuralBackend for OptionalModel {
+    fn process_frame(
+        &mut self,
+        input: &NeuralFrame,
+        output: &mut NeuralFrame,
+    ) -> Result<(), NeuralError> {
+        // This executes on the neural worker. Initialization and inference never block the route.
+        if self.backend.is_none() {
+            self.backend = Some(OrtNeuralBackend::load(self.spec.clone())?);
+        }
+        self.backend.as_mut().unwrap().process_frame(input, output)
+    }
+}
+pub(crate) fn model_worker() -> Option<NeuralWorker> {
+    let base = std::env::current_exe().ok()?.parent()?.join("models");
+    let model = base.join("restorer.onnx");
+    let runtime = base.join("onnxruntime.dll");
+    if !model.is_file() || !runtime.is_file() {
+        return None;
+    }
+    let spec = OnnxModelSpec::for_profile(OnnxProfile::Generic, model, Some(runtime));
+    NeuralWorker::start(OptionalModel {
+        spec,
+        backend: None,
+    })
+    .ok()
+}
+
+#[test]
+fn dub_reduces_the_bed_by_twelve_db_then_recovers() {
+    let mut m = Master::new(48000.);
+    let mut block = [0.1; 960];
+    for (mask, count, expected) in [(0., 4, 0.1), (1., 20, 0.025118864), (0., 90, 0.1)] {
+        for _ in 0..count {
+            block.fill(0.1);
+            m.process(&mut block, 2, 1., 1., false, mask);
+        }
+        assert!((block[958] - expected).abs() < 0.0001);
+    }
+}

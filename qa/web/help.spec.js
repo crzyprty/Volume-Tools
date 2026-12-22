@@ -1,0 +1,31 @@
+const { test, expect } = require('@playwright/test');
+const { pathToFileURL } = require('node:url');
+const path = require('node:path');
+
+test.use({ channel: process.env.VT_BROWSER || 'chrome' });
+
+for (const file of ['faq', 'privacy']) {
+  for (const width of [360, 1280, 1920]) {
+    test(file + ' at ' + width + 'px', async ({ page }) => {
+      const errors = [];
+      page.on('pageerror', e => errors.push(e.message));
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(pathToFileURL(path.resolve('assets', file + '.html')).href);
+      await expect(page.getByRole('heading', { level: 1 })).toContainText('Volume Tools');
+      await expect(page.getByRole('heading', { level: 2 })).toHaveCount(9);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      expect(overflow).toBeLessThanOrEqual(1);
+      if (file === 'faq') {
+        const links = page.locator('nav a[href^="#"]');
+        await expect(links).toHaveCount(9);
+        for (const link of await links.all()) {
+          const hash = await link.getAttribute('href');
+          await expect(page.locator(hash)).toHaveCount(1);
+          await link.click();
+          await expect(page.locator(hash)).toBeInViewport();
+        }
+      }
+      expect(errors).toEqual([]);
+    });
+  }
+}

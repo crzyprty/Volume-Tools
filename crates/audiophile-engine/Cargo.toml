@@ -1,0 +1,17 @@
+[package]
+name = "audiophile-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+default = []
+onnx = ["dep:ort"]
+
+[dependencies]
+flacenc = "0.5.1"
+realfft = "3.5.1"
+ringbuf = "0.5.2"
+rubato = "5.1.0"
+symphonia = { version = "0.5.5", features = ["flac", "ogg", "wav", "mp3", "aac", "isomp4"] }
+ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["std", "load-dynamic", "directml"] }

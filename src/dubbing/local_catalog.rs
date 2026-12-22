@@ -1,0 +1,230 @@
+// Pinned model revisions. OPUS uses a different tokenizer and weights for each direction.
+pub(super) struct Pair {
+ pub source:&'static str, pub target:&'static str, pub start:usize,
+ folder:&'static str, files:&'static [Model],
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Mt {
+ #[default] M2M, Hy,
+ OpusArEn,
+ OpusCsEn,
+ OpusDeEn,
+ OpusEnAr,
+ OpusEnCs,
+ OpusEnDe,
+ OpusEnEs,
+ OpusEnFi,
+ OpusEnFr,
+ OpusEnIt,
+ OpusEnNl,
+ OpusEnRu,
+ OpusEnSv,
+ OpusEnUk,
+ OpusEnZh,
+ OpusEsEn,
+ OpusFiEn,
+ OpusFrEn,
+ OpusItEn,
+ OpusJaEn,
+ OpusNlEn,
+ OpusPlEn,
+ OpusRuEn,
+ OpusSvEn,
+ OpusTrEn,
+ OpusUkEn,
+ OpusZhEn,
+}
+impl Mt {
+ pub const MENU:&'static [(Self,&'static str,&'static str)]=&[
+    (Self::M2M,"M2M100","640 MB · Multilingual · CPU"),
+    (Self::Hy,"Hy-MT3 1.8B","1.26 GB · Multilingual · CPU INT4"),
+    (Self::OpusArEn,"OPUS AR → EN","118 MB · Only AR → EN · CPU INT8"),
+    (Self::OpusCsEn,"OPUS CS → EN","117 MB · Only CS → EN · CPU INT8"),
+    (Self::OpusDeEn,"OPUS DE → EN","112 MB · Only DE → EN · CPU INT8"),
+    (Self::OpusEnAr,"OPUS EN → AR","118 MB · Only EN → AR · CPU INT8"),
+    (Self::OpusEnCs,"OPUS EN → CS","117 MB · Only EN → CS · CPU INT8"),
+    (Self::OpusEnDe,"OPUS EN → DE","112 MB · Only EN → DE · CPU INT8"),
+    (Self::OpusEnEs,"OPUS EN → ES","119 MB · Only EN → ES · CPU INT8"),
+    (Self::OpusEnFi,"OPUS EN → FI","119 MB · Only EN → FI · CPU INT8"),
+    (Self::OpusEnFr,"OPUS EN → FR","113 MB · Only EN → FR · CPU INT8"),
+    (Self::OpusEnIt,"OPUS EN → IT","136 MB · Only EN → IT · CPU INT8"),
+    (Self::OpusEnNl,"OPUS EN → NL","122 MB · Only EN → NL · CPU INT8"),
+    (Self::OpusEnRu,"OPUS EN → RU","118 MB · Only EN → RU · CPU INT8"),
+    (Self::OpusEnSv,"OPUS EN → SV","110 MB · Only EN → SV · CPU INT8"),
+    (Self::OpusEnUk,"OPUS EN → UK","117 MB · Only EN → UK · CPU INT8"),
+    (Self::OpusEnZh,"OPUS EN → ZH","119 MB · Only EN → ZH · CPU INT8"),
+    (Self::OpusEsEn,"OPUS ES → EN","119 MB · Only ES → EN · CPU INT8"),
+    (Self::OpusFiEn,"OPUS FI → EN","113 MB · Only FI → EN · CPU INT8"),
+    (Self::OpusFrEn,"OPUS FR → EN","113 MB · Only FR → EN · CPU INT8"),
+    (Self::OpusItEn,"OPUS IT → EN","137 MB · Only IT → EN · CPU INT8"),
+    (Self::OpusJaEn,"OPUS JA → EN","115 MB · Only JA → EN · CPU INT8"),
+    (Self::OpusNlEn,"OPUS NL → EN","122 MB · Only NL → EN · CPU INT8"),
+    (Self::OpusPlEn,"OPUS PL → EN","118 MB · Only PL → EN · CPU INT8"),
+    (Self::OpusRuEn,"OPUS RU → EN","118 MB · Only RU → EN · CPU INT8"),
+    (Self::OpusSvEn,"OPUS SV → EN","110 MB · Only SV → EN · CPU INT8"),
+    (Self::OpusTrEn,"OPUS TR → EN","117 MB · Only TR → EN · CPU INT8"),
+    (Self::OpusUkEn,"OPUS UK → EN","117 MB · Only UK → EN · CPU INT8"),
+    (Self::OpusZhEn,"OPUS ZH → EN","119 MB · Only ZH → EN · CPU INT8"),
+];pub(super) fn pair(self)->Option<&'static Pair> {
+ match self {
+    Self::M2M|Self::Hy=>None,
+    Self::OpusArEn=>Some(&Pair{source:"ar",target:"en",start:62833,folder:"opus-ar-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:59094632, sha256:"cdb25ae736afe9d48035b0ea311ab4b25f315810fab7f3c6f6cb0d8d87af35fa", url:"https://huggingface.co/Xenova/opus-mt-ar-en/resolve/09c7556866400dcc53562ba8d7035119e7d9a2c1/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:51790238, sha256:"d9b0d612acff86cf87634b49bda566d1ef39b312837de549786ea18fecefc708", url:"https://huggingface.co/Xenova/opus-mt-ar-en/resolve/09c7556866400dcc53562ba8d7035119e7d9a2c1/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6734647, sha256:"86c78b55d2428e4479e21ce4c27266f7c5e1d52bcabcadff29bfda77f6ad3200", url:"https://huggingface.co/Xenova/opus-mt-ar-en/resolve/09c7556866400dcc53562ba8d7035119e7d9a2c1/tokenizer.json"},
+]}),
+    Self::OpusCsEn=>Some(&Pair{source:"cs",target:"en",start:62508,folder:"opus-cs-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:58926932, sha256:"811d43692ec5d65ff1dd9da69044b68cb867d225346f912309cd2be834115e66", url:"https://huggingface.co/Xenova/opus-mt-cs-en/resolve/c9f7336d1cf49ba5b7a412cba3b86999fa781716/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:51623838, sha256:"df08c5a2382cf5a801862f5bc8064cfa5665442db8e7a560d6e580a3d2222e4c", url:"https://huggingface.co/Xenova/opus-mt-cs-en/resolve/c9f7336d1cf49ba5b7a412cba3b86999fa781716/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6142807, sha256:"9bf5510af67da10124ffbcc6b37216a763d1ca98f3bb59a45eebc0a60ee98c28", url:"https://huggingface.co/Xenova/opus-mt-cs-en/resolve/c9f7336d1cf49ba5b7a412cba3b86999fa781716/tokenizer.json"},
+]}),
+    Self::OpusDeEn=>Some(&Pair{source:"de",target:"en",start:58100,folder:"opus-de-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:56652404, sha256:"4712800584b2d77c2f9e620bf29523e2b20b62f65ade5011ee01780e2b0ea5d3", url:"https://huggingface.co/Xenova/opus-mt-de-en/resolve/399dfd68706739fffd503f876093e455ae268a06/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:49366942, sha256:"4cedda8f8c89b72a42b3c6cd1e7a27f2de24457093e3bf80cb3e46829641fcd8", url:"https://huggingface.co/Xenova/opus-mt-de-en/resolve/399dfd68706739fffd503f876093e455ae268a06/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:5498450, sha256:"8e0fcf45621ea87fa680c7f9969c37a7f819c1f4c7658a2e6e0879b866a14b17", url:"https://huggingface.co/Xenova/opus-mt-de-en/resolve/399dfd68706739fffd503f876093e455ae268a06/tokenizer.json"},
+]}),
+    Self::OpusEnAr=>Some(&Pair{source:"en",target:"ar",start:62801,folder:"opus-en-ar",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:59078120, sha256:"c0e553b0c26611780c70417c9b4c1ca7169e9cdb18ba9e649197efb017af9f02", url:"https://huggingface.co/Xenova/opus-mt-en-ar/resolve/034a684356c19021a187cda4d7f823298b913921/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:51773854, sha256:"53c354d87ced44b39085fe8a46a25f09ea4578d442dbce9663f3977228f8a04e", url:"https://huggingface.co/Xenova/opus-mt-en-ar/resolve/034a684356c19021a187cda4d7f823298b913921/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6748848, sha256:"109bb62e1c598287f5960616c869e15be54785a3c2906903dafe044241d50b61", url:"https://huggingface.co/Xenova/opus-mt-en-ar/resolve/034a684356c19021a187cda4d7f823298b913921/tokenizer.json"},
+]}),
+    Self::OpusEnCs=>Some(&Pair{source:"en",target:"cs",start:62508,folder:"opus-en-cs",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:58926932, sha256:"a56fdbde5ee225f0e318cad4a1dae98a4831b8f283a2128e72353849a7f614f6", url:"https://huggingface.co/Xenova/opus-mt-en-cs/resolve/ed163ca109a93297e2f055eb3397bd33230141ad/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:51623838, sha256:"5ca546c92abb310fc14e5dcfc421252a83b1595ca91d117cac9afda7ab7d7c38", url:"https://huggingface.co/Xenova/opus-mt-en-cs/resolve/ed163ca109a93297e2f055eb3397bd33230141ad/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6142807, sha256:"9bf5510af67da10124ffbcc6b37216a763d1ca98f3bb59a45eebc0a60ee98c28", url:"https://huggingface.co/Xenova/opus-mt-en-cs/resolve/ed163ca109a93297e2f055eb3397bd33230141ad/tokenizer.json"},
+]}),
+    Self::OpusEnDe=>Some(&Pair{source:"en",target:"de",start:58100,folder:"opus-en-de",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:56652404, sha256:"8b46a825964cdd182fe47cc780f0fb87d357eae1f47cf20aa63c1c09be5b510c", url:"https://huggingface.co/Xenova/opus-mt-en-de/resolve/1ca130c44c4c5441ef16d48aae521a424ab644f7/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:49366942, sha256:"15834b45fabd2dfb8c6c029b3ca3e7289aeefd90ece798ce42bcf548d1bd3b8d", url:"https://huggingface.co/Xenova/opus-mt-en-de/resolve/1ca130c44c4c5441ef16d48aae521a424ab644f7/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:5498450, sha256:"8e0fcf45621ea87fa680c7f9969c37a7f819c1f4c7658a2e6e0879b866a14b17", url:"https://huggingface.co/Xenova/opus-mt-en-de/resolve/1ca130c44c4c5441ef16d48aae521a424ab644f7/tokenizer.json"},
+]}),
+    Self::OpusEnEs=>Some(&Pair{source:"en",target:"es",start:65000,folder:"opus-en-es",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:60212804, sha256:"58ee5ddd6e22d1693d8722b90c1486afb93700a4376cf28fd74175052ad530ae", url:"https://huggingface.co/Xenova/opus-mt-en-es/resolve/4b002a4c7edd54a7ced58877258b87f7efd3f892/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:52899742, sha256:"03434edd1147e6c49e22066e9dc5888235e99cc35a6711d1c4ea5b06455d5da9", url:"https://huggingface.co/Xenova/opus-mt-en-es/resolve/4b002a4c7edd54a7ced58877258b87f7efd3f892/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6262682, sha256:"285eb29e7155ee48851a77960797813f86a125f70d2c1a124f613f1fbd2b19c3", url:"https://huggingface.co/Xenova/opus-mt-en-es/resolve/4b002a4c7edd54a7ced58877258b87f7efd3f892/tokenizer.json"},
+]}),
+    Self::OpusEnFi=>Some(&Pair{source:"en",target:"fi",start:65000,folder:"opus-en-fi",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:60212804, sha256:"58759988d510656029ef9ea744efdda9fd66dbfb689333abe7fb29bca7b239f3", url:"https://huggingface.co/Xenova/opus-mt-en-fi/resolve/4e5799273dbd7cce94c1e99cc9d3acb9f191b8eb/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:52899742, sha256:"874d962be7b3d5dadae3e98a156b2df0344febaa17809f6f0411ce23a59ff4c3", url:"https://huggingface.co/Xenova/opus-mt-en-fi/resolve/4e5799273dbd7cce94c1e99cc9d3acb9f191b8eb/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6315513, sha256:"de8ac950e41165f4592c7ee3b2f5a42e34d948090b806f5d74b9a8e0e5822bf6", url:"https://huggingface.co/Xenova/opus-mt-en-fi/resolve/4e5799273dbd7cce94c1e99cc9d3acb9f191b8eb/tokenizer.json"},
+]}),
+    Self::OpusEnFr=>Some(&Pair{source:"en",target:"fr",start:59513,folder:"opus-en-fr",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:57381512, sha256:"333b244bce16023df04541c8cf9fd60aec9b0569da393c4b831d561897b0bda8", url:"https://huggingface.co/Xenova/opus-mt-en-fr/resolve/28726206f80896b90035bd99cccd5cc1e151f916/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:50090398, sha256:"0a81bdba62f53223740a8c6c6f58e716eba8ea1f92dfa569caf27ed5e3b6a0f7", url:"https://huggingface.co/Xenova/opus-mt-en-fr/resolve/28726206f80896b90035bd99cccd5cc1e151f916/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:5637839, sha256:"8391785c1a2139e7af4678571ccd8dc654ecbb72e4be186940f65d7c604f0246", url:"https://huggingface.co/Xenova/opus-mt-en-fr/resolve/28726206f80896b90035bd99cccd5cc1e151f916/tokenizer.json"},
+]}),
+    Self::OpusEnIt=>Some(&Pair{source:"en",target:"it",start:80034,folder:"opus-en-it",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:67970348, sha256:"f9db146ed7665ea7d437dc4df564e3af5df923366de4d52aaf2c4b4e3e4ae4f1", url:"https://huggingface.co/Xenova/opus-mt-en-it/resolve/075406e3c8c2c30634d4a1bd8f00c21d9e162011/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:60597150, sha256:"b51c5110c7ba356ef01ee400d427afe162e657de1d7a2e9a40deedd811b49e6f", url:"https://huggingface.co/Xenova/opus-mt-en-it/resolve/075406e3c8c2c30634d4a1bd8f00c21d9e162011/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:7904597, sha256:"fb93411d5198eb85753bbd68e9ac24ccb42071003214851b2f37c81f2ea50416", url:"https://huggingface.co/Xenova/opus-mt-en-it/resolve/075406e3c8c2c30634d4a1bd8f00c21d9e162011/tokenizer.json"},
+]}),
+    Self::OpusEnNl=>Some(&Pair{source:"en",target:"nl",start:67027,folder:"opus-en-nl",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:61258735, sha256:"5f8034fddc4cdcb6fa6c3b64a06e1cd9b1955c0c6dcd13e0e47610ab99ac4a99", url:"https://huggingface.co/Xenova/opus-mt-en-nl/resolve/c3a0541231a7329b4492809fc2bd7ab7d2ceb0bc/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:53937565, sha256:"0febb990f8ca8ed9fd3e0017dfcb55ec5293999f20ead81d2bb4370e9e3120ff", url:"https://huggingface.co/Xenova/opus-mt-en-nl/resolve/c3a0541231a7329b4492809fc2bd7ab7d2ceb0bc/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6433167, sha256:"c6b55d9ac70b2a566f0307c6f80d3136fb839ed8e70bb16186324747df58668b", url:"https://huggingface.co/Xenova/opus-mt-en-nl/resolve/c3a0541231a7329b4492809fc2bd7ab7d2ceb0bc/tokenizer.json"},
+]}),
+    Self::OpusEnRu=>Some(&Pair{source:"en",target:"ru",start:62517,folder:"opus-en-ru",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:58931576, sha256:"7efefcd793a5663bc204224a92a123524f3dfe2ffad59e5f73d6734d1b11ad04", url:"https://huggingface.co/Xenova/opus-mt-en-ru/resolve/e050376e960175e8ddc5cff85025dc8436cddd68/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:51628446, sha256:"97f28d8295d231b7da721ded06fa8c034787df2122cd8f85b904abdc4d15bd53", url:"https://huggingface.co/Xenova/opus-mt-en-ru/resolve/e050376e960175e8ddc5cff85025dc8436cddd68/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:7205388, sha256:"981cd3d9fef6bb4dda8082afda716b65deb6717cb3ef35ac0b57002c09dec2bb", url:"https://huggingface.co/Xenova/opus-mt-en-ru/resolve/e050376e960175e8ddc5cff85025dc8436cddd68/tokenizer.json"},
+]}),
+    Self::OpusEnSv=>Some(&Pair{source:"en",target:"sv",start:56433,folder:"opus-en-sv",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:55792232, sha256:"9aa80d76a5c67a89e208367cb0b3315dffbedcc685ce86da0ef9b99442695ee3", url:"https://huggingface.co/Xenova/opus-mt-en-sv/resolve/33d522d806c041cdebecd549c558d22a2b9b4ea4/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:48513438, sha256:"2477c172f2001ee486f2d21e452c4d74838af973dfb58d00cf53632c2e3f3dba", url:"https://huggingface.co/Xenova/opus-mt-en-sv/resolve/33d522d806c041cdebecd549c558d22a2b9b4ea4/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:5450794, sha256:"63498964420ffe2b50435706b4bf7873ea7083103a82dff908b21a6d50a6ebf0", url:"https://huggingface.co/Xenova/opus-mt-en-sv/resolve/33d522d806c041cdebecd549c558d22a2b9b4ea4/tokenizer.json"},
+]}),
+    Self::OpusEnUk=>Some(&Pair{source:"en",target:"uk",start:61586,folder:"opus-en-uk",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:58451180, sha256:"0892312ea1d359fb749b16deb5005246eb17974bd2b5424344b0e9ae83e0a142", url:"https://huggingface.co/Xenova/opus-mt-en-uk/resolve/e6ca587292984b343fd829b6430ed55858496525/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:51151774, sha256:"234c3738c258b3b7c913452a4ab6203b1a24f459355af8ef563dd4d94792d087", url:"https://huggingface.co/Xenova/opus-mt-en-uk/resolve/e6ca587292984b343fd829b6430ed55858496525/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6922026, sha256:"48957126b17d9c51d0331a64da2761a83f359d5b1365d629bb1599ae64269530", url:"https://huggingface.co/Xenova/opus-mt-en-uk/resolve/e6ca587292984b343fd829b6430ed55858496525/tokenizer.json"},
+]}),
+    Self::OpusEnZh=>Some(&Pair{source:"en",target:"zh",start:65000,folder:"opus-en-zh",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:60212804, sha256:"023be4f841f4c47cd65fffcbaa81c0d99d7f7e0138f7ba0e03fa220a4e688aff", url:"https://huggingface.co/Xenova/opus-mt-en-zh/resolve/046f55aec303cdee3e0318604406d4df20f1e8ea/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:52899742, sha256:"d3b7912bf6a9bd27e4c074c2df91d4ff3d5b4bc5f7f6c8d7cc9c805c98fbafee", url:"https://huggingface.co/Xenova/opus-mt-en-zh/resolve/046f55aec303cdee3e0318604406d4df20f1e8ea/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6380952, sha256:"d0c7da27056e8f42adce9e76d8e792e5daa64e15f5acd2e7aabf0121877dd4c1", url:"https://huggingface.co/Xenova/opus-mt-en-zh/resolve/046f55aec303cdee3e0318604406d4df20f1e8ea/tokenizer.json"},
+]}),
+    Self::OpusEsEn=>Some(&Pair{source:"es",target:"en",start:65000,folder:"opus-es-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:60212804, sha256:"4cd91ab30240d295ce907b5100826031838c672005e57e524d711122d75605fa", url:"https://huggingface.co/Xenova/opus-mt-es-en/resolve/eadfd7c658a9d8929ac3b8e996b68a68e2c7d480/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:52899742, sha256:"c01e70f8455efc350831aa2af7ed187b16829241f0018ba07d1ba643a391bc18", url:"https://huggingface.co/Xenova/opus-mt-es-en/resolve/eadfd7c658a9d8929ac3b8e996b68a68e2c7d480/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6262682, sha256:"285eb29e7155ee48851a77960797813f86a125f70d2c1a124f613f1fbd2b19c3", url:"https://huggingface.co/Xenova/opus-mt-es-en/resolve/eadfd7c658a9d8929ac3b8e996b68a68e2c7d480/tokenizer.json"},
+]}),
+    Self::OpusFiEn=>Some(&Pair{source:"fi",target:"en",start:59658,folder:"opus-fi-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:57456332, sha256:"320fb97fed0f0989a3a1a4777f77a8b236f41c2b59c4503f659f5eea5b5f01c6", url:"https://huggingface.co/Xenova/opus-mt-fi-en/resolve/a623e4812687be788e3ab720c8a950ab64704793/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:50164638, sha256:"3891d400cfe8693a6f590078302dabc15cbc7289e194a9261d90eceee573dc82", url:"https://huggingface.co/Xenova/opus-mt-fi-en/resolve/a623e4812687be788e3ab720c8a950ab64704793/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:5772430, sha256:"bcd82fcb3b9137047f6391e38a787e14935e9c24f99858845275acbac8443f76", url:"https://huggingface.co/Xenova/opus-mt-fi-en/resolve/a623e4812687be788e3ab720c8a950ab64704793/tokenizer.json"},
+]}),
+    Self::OpusFrEn=>Some(&Pair{source:"fr",target:"en",start:59513,folder:"opus-fr-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:57381512, sha256:"73bc7ac8e29c42e6f212ebcc29a2991d3646a04aabb642c0036aa54b40e4e1a9", url:"https://huggingface.co/Xenova/opus-mt-fr-en/resolve/6b166a182780e118c997879d0ad5be4b53671644/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:50090398, sha256:"e727cb26ac6bf816394c49671af69c9ae5798868fed1e40849872415dffc1772", url:"https://huggingface.co/Xenova/opus-mt-fr-en/resolve/6b166a182780e118c997879d0ad5be4b53671644/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:5637839, sha256:"8391785c1a2139e7af4678571ccd8dc654ecbb72e4be186940f65d7c604f0246", url:"https://huggingface.co/Xenova/opus-mt-fr-en/resolve/6b166a182780e118c997879d0ad5be4b53671644/tokenizer.json"},
+]}),
+    Self::OpusItEn=>Some(&Pair{source:"it",target:"en",start:80378,folder:"opus-it-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:68147852, sha256:"aebc2789cd2ef8062fbda020bac90b61e68458ba98a4c43cea63c1d2310ba2b8", url:"https://huggingface.co/Xenova/opus-mt-it-en/resolve/fd0b89b9c052adc1f2f64152f555aa17353728be/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:60773278, sha256:"a025d2d85c90da23880116b67175e43e71921d8d2bf446b9f1eacdc86015aa4c", url:"https://huggingface.co/Xenova/opus-mt-it-en/resolve/fd0b89b9c052adc1f2f64152f555aa17353728be/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:7942314, sha256:"c19e1dac8287ec5c5d47a0d81be5e0fd11755666b996c764ef4d13bb8117e3a2", url:"https://huggingface.co/Xenova/opus-mt-it-en/resolve/fd0b89b9c052adc1f2f64152f555aa17353728be/tokenizer.json"},
+]}),
+    Self::OpusJaEn=>Some(&Pair{source:"ja",target:"en",start:60715,folder:"opus-ja-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:58001744, sha256:"b304d0014e4e1575437b6af95467b6cb54405d923732d8359113bd6dbbee93c0", url:"https://huggingface.co/Xenova/opus-mt-ja-en/resolve/1a906cfaaf7c8f4193f67f5885c082aa6dbd9d16/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:50705822, sha256:"345262b16bcdda1468b0f3380c112b7ce79f731176b4b1d21f6edd5b2ae0d25c", url:"https://huggingface.co/Xenova/opus-mt-ja-en/resolve/1a906cfaaf7c8f4193f67f5885c082aa6dbd9d16/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:5991485, sha256:"770ff2855437cf44f1f110550c5a9dca773253a167aeac36076b2073d259aa3b", url:"https://huggingface.co/Xenova/opus-mt-ja-en/resolve/1a906cfaaf7c8f4193f67f5885c082aa6dbd9d16/tokenizer.json"},
+]}),
+    Self::OpusNlEn=>Some(&Pair{source:"nl",target:"en",start:67027,folder:"opus-nl-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:61258736, sha256:"ad4df9a08f16952c0d9ee06807f54d62fcd07a9109c2c0b8ea05a4422d7bf4d7", url:"https://huggingface.co/Xenova/opus-mt-nl-en/resolve/82c42d95d1508037cbe7172d85fd4e940a2f3584/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:53937566, sha256:"7b8b1e9071bed8e2394e3bd2f65b952700b1dd1293d087141134c8bac018653b", url:"https://huggingface.co/Xenova/opus-mt-nl-en/resolve/82c42d95d1508037cbe7172d85fd4e940a2f3584/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6433167, sha256:"c6b55d9ac70b2a566f0307c6f80d3136fb839ed8e70bb16186324747df58668b", url:"https://huggingface.co/Xenova/opus-mt-nl-en/resolve/82c42d95d1508037cbe7172d85fd4e940a2f3584/tokenizer.json"},
+]}),
+    Self::OpusPlEn=>Some(&Pair{source:"pl",target:"en",start:63429,folder:"opus-pl-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:59402168, sha256:"9ad9da5bce473ca06a9b0a3dbf0793675827e5668ab501e5dc65dac8cecd93ba", url:"https://huggingface.co/Xenova/opus-mt-pl-en/resolve/aeaf0e003b045248c28a559a5ce6027b54ebdaba/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:52095390, sha256:"2416eb3c6db52a2d116539bf673b596e6a3d1453153b17778e85c9f55249c832", url:"https://huggingface.co/Xenova/opus-mt-pl-en/resolve/aeaf0e003b045248c28a559a5ce6027b54ebdaba/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6118576, sha256:"788e7e69a1dcb862ced197e440581bfcb672b37173dd0c5ff55649c7c8394f74", url:"https://huggingface.co/Xenova/opus-mt-pl-en/resolve/aeaf0e003b045248c28a559a5ce6027b54ebdaba/tokenizer.json"},
+]}),
+    Self::OpusRuEn=>Some(&Pair{source:"ru",target:"en",start:62517,folder:"opus-ru-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:58931576, sha256:"25e7ff97b201bce64ab9c39749761d657b70b8602bcbc1ce01c67f713e90ffdf", url:"https://huggingface.co/Xenova/opus-mt-ru-en/resolve/afe8c6c738ec81b6d033fd8f44f9678a639a7c67/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:51628446, sha256:"c10df0466540534bb70c4402d539c349b8bfa9968184cad89f51408cf13e7eb7", url:"https://huggingface.co/Xenova/opus-mt-ru-en/resolve/afe8c6c738ec81b6d033fd8f44f9678a639a7c67/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:7205388, sha256:"981cd3d9fef6bb4dda8082afda716b65deb6717cb3ef35ac0b57002c09dec2bb", url:"https://huggingface.co/Xenova/opus-mt-ru-en/resolve/afe8c6c738ec81b6d033fd8f44f9678a639a7c67/tokenizer.json"},
+]}),
+    Self::OpusSvEn=>Some(&Pair{source:"sv",target:"en",start:56433,folder:"opus-sv-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:55792232, sha256:"29973afcd575cc61d17133d432fa1a81d8ba1f4b717b247384c2eb11342a472d", url:"https://huggingface.co/Xenova/opus-mt-sv-en/resolve/63a40256869b6a2b29a84e47aa7f03524fa5f3a2/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:48513438, sha256:"07ae6446ef6520117da869986e396ee55b05c471124ff851399701253fb306cc", url:"https://huggingface.co/Xenova/opus-mt-sv-en/resolve/63a40256869b6a2b29a84e47aa7f03524fa5f3a2/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:5450794, sha256:"63498964420ffe2b50435706b4bf7873ea7083103a82dff908b21a6d50a6ebf0", url:"https://huggingface.co/Xenova/opus-mt-sv-en/resolve/63a40256869b6a2b29a84e47aa7f03524fa5f3a2/tokenizer.json"},
+]}),
+    Self::OpusTrEn=>Some(&Pair{source:"tr",target:"en",start:62388,folder:"opus-tr-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:58865012, sha256:"b32325078cf0370f3741a2b22f2bc11a94e219c6ecc56a27eaee1e0f40e24b04", url:"https://huggingface.co/Xenova/opus-mt-tr-en/resolve/78247f41f354af036d24e6f0f8a3d02c6806f96e/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:51562398, sha256:"b9b73903b99de7303f3c465b335a9cb695ba6c9c93ef527064f5fe2cf7a3235f", url:"https://huggingface.co/Xenova/opus-mt-tr-en/resolve/78247f41f354af036d24e6f0f8a3d02c6806f96e/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6123578, sha256:"1aef432629956f2df4e06b2c7e703daaddcaf0c23ab45c7bfd5d253be954f32f", url:"https://huggingface.co/Xenova/opus-mt-tr-en/resolve/78247f41f354af036d24e6f0f8a3d02c6806f96e/tokenizer.json"},
+]}),
+    Self::OpusUkEn=>Some(&Pair{source:"uk",target:"en",start:61586,folder:"opus-uk-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:58451180, sha256:"ffa6d28d5fa0ff4ed930969d9ca4bac2d80ff11172198e93dc6332db49ddb36b", url:"https://huggingface.co/Xenova/opus-mt-uk-en/resolve/b2ad6afa424aaeff8913ff350860b7a7b7c0a607/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:51151774, sha256:"5e8c4c7e88742efa0a8e013f3897f17e29357d54b8c86a13472669546d6ed561", url:"https://huggingface.co/Xenova/opus-mt-uk-en/resolve/b2ad6afa424aaeff8913ff350860b7a7b7c0a607/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6922026, sha256:"48957126b17d9c51d0331a64da2761a83f359d5b1365d629bb1599ae64269530", url:"https://huggingface.co/Xenova/opus-mt-uk-en/resolve/b2ad6afa424aaeff8913ff350860b7a7b7c0a607/tokenizer.json"},
+]}),
+    Self::OpusZhEn=>Some(&Pair{source:"zh",target:"en",start:65000,folder:"opus-zh-en",files:&[
+    Model {name:"decoder_model_merged_quantized.onnx", bytes:60212804, sha256:"c6b7f04ff1ba0fbd1bf6852599b4c0cad6fe512d57cd887f44ef36cf705424cb", url:"https://huggingface.co/Xenova/opus-mt-zh-en/resolve/39d480d52a9ea3065a1f117adfe4dbc55de10e6f/onnx/decoder_model_merged_quantized.onnx"},
+    Model {name:"encoder_model_quantized.onnx", bytes:52899742, sha256:"84d5e171b626bc8b6b220d022ac58696e9528c25deeacca62b5cbf4364547a99", url:"https://huggingface.co/Xenova/opus-mt-zh-en/resolve/39d480d52a9ea3065a1f117adfe4dbc55de10e6f/onnx/encoder_model_quantized.onnx"},
+    Model {name:"tokenizer.json", bytes:6381339, sha256:"b306d0301cf280bfd647d7067b5ade2a97b987e6d678df110703c002433643ff", url:"https://huggingface.co/Xenova/opus-mt-zh-en/resolve/39d480d52a9ea3065a1f117adfe4dbc55de10e6f/tokenizer.json"},
+]}),
+ }
+ }
+ fn pack(self)->(&'static str,&'static [Model]){
+    match self { Self::M2M=>(MT_DIR,&MT),Self::Hy=>(HY_DIR,&HY),other=>{let p=other.pair().unwrap();(p.folder,p.files)}}
+ }
+}
+const SUPER2:&[Model]=&[
+    Model {name:"LICENSE", bytes:15007, sha256:"0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/LICENSE"},
+    Model {name:"duration_predictor.onnx", bytes:1521526, sha256:"6d556b3691165c364be91dc0bd894656b5949f5acd2750d8ec2f954010845011", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/onnx/duration_predictor.onnx"},
+    Model {name:"text_encoder.onnx", bytes:27431318, sha256:"dd5f535ed629f7df86071043e15f541ce1b2ab7f1bdbce4c7892b307bca79fa3", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/onnx/text_encoder.onnx"},
+    Model {name:"tts.json", bytes:8699, sha256:"ee531d9af9b80438a2ed703e22155ee6c83b12595ab22fd3bb6de94c7502fe96", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/onnx/tts.json"},
+    Model {name:"unicode_indexer.json", bytes:262196, sha256:"b7662a73a0703f43b97c0f2e089f8e8325e26f5d841aca393b5a54c509c92df1", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/onnx/unicode_indexer.json"},
+    Model {name:"vector_estimator.onnx", bytes:132471364, sha256:"105e9d66fd8756876b210a6b4aa03fc393b1eaca3a8dadcc8d9a3bc785c86a35", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/onnx/vector_estimator.onnx"},
+    Model {name:"vocoder.onnx", bytes:101405066, sha256:"19bd51f47a186069c752403518a40f7ea4c647455056d2511f7249691ecddf7c", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/onnx/vocoder.onnx"},
+    Model {name:"F1.json", bytes:420050, sha256:"6106950ebeb8a5da29ea22075f605db659cd07dbc288a68292543d9129aa250f", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/voice_styles/F1.json"},
+    Model {name:"F2.json", bytes:420293, sha256:"8b97feb16d79ac0447136796708feac5f83dbabe92a5be1168212653c38729ae", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/voice_styles/F2.json"},
+    Model {name:"F3.json", bytes:419887, sha256:"7eda5bccb4e6eb7f228fa182462d5fcf982d77628234603599027f0734d70c29", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/voice_styles/F3.json"},
+    Model {name:"F4.json", bytes:419642, sha256:"e056fc2bee393edc8bff761eb28f33fb461e8dad828c3b05348a010ac1b7bb79", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/voice_styles/F4.json"},
+    Model {name:"F5.json", bytes:419709, sha256:"ce7645ad7e3c13cca04e0d62bf890ef9ac401988005ba8f5e9c9b59257bc6931", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/voice_styles/F5.json"},
+    Model {name:"M1.json", bytes:420510, sha256:"a04c823cbda6dd1c7de131ec68fea83bbb70d7f29d61623304eb871e3b83b5a1", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/voice_styles/M1.json"},
+    Model {name:"M2.json", bytes:420285, sha256:"7ddd07bf873a3fd67d09ef4e8293b486beb658158b47e371166198e4c6926072", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/voice_styles/M2.json"},
+    Model {name:"M3.json", bytes:420005, sha256:"e8e77a56459e4dc8cdfeb88e6f778dc9a0adf22e1184414f4b0e82a5d1edbe72", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/voice_styles/M3.json"},
+    Model {name:"M4.json", bytes:419957, sha256:"95322725e4d25d9ed4e7dcccbf0f3726b0e9a2471d876b7942373218dbd30174", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/voice_styles/M4.json"},
+    Model {name:"M5.json", bytes:419619, sha256:"be52f82327da63ff18481ce2dd8060c7df432e0168d748745ef3e21b92d706a5", url:"https://huggingface.co/Supertone/supertonic-2/resolve/75e6727618a02f323c720cba9478152d4bc16ca4/voice_styles/M5.json"},
+];

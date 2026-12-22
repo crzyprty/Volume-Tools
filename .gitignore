@@ -31,4 +31,3 @@ test-results/
 *.onnx
 *.safetensors
 /assets/models/*.bin
-!/assets/models/ggml-silero-v6.2.0.bin

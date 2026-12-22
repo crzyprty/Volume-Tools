@@ -1,0 +1,36 @@
+Volume Tools for Windows
+
+Rust-dependencies.txt lists the Rust packages and their license terms.
+Whisper.txt covers the multilingual Whisper model downloaded for live dubbing.
+Whisper-cpp.txt covers the native speech recognition engine.
+Silero-VAD.txt covers the Silero speech detector model downloaded for live dubbing.
+Microsoft-driver.txt covers the Windows driver sample.
+Windows-Implementation-Library.txt covers WIL.
+Fonts.txt covers the bundled fonts.
+
+The separate Volume Tools ASR worker uses qwen3-asr-wgpu, an Apache-2.0
+Rust runtime from https://github.com/eclipse005/qwen3-asr-wgpu at
+9ffd49c06c8a4accdc9a9b36187d3fda2ff528e0. The worker constructs a local
+tokenizer from the original Qwen vocabulary, merge rules and token metadata.
+Qwen3-ASR-0.6B weights from the Qwen team are downloaded independently
+from https://huggingface.co/Qwen/Qwen3-ASR-0.6B under Apache-2.0.
+See Qwen-ASR-Apache.txt. The runtime's bundled soxr sources are available at
+https://github.com/eclipse005/qwen3-asr-wgpu/tree/9ffd49c06c8a4accdc9a9b36187d3fda2ff528e0/third_party/soxr
+under the terms in soxr-LGPL.txt. The worker receives mono 16 kHz samples.
+
+
+Offline translation and speech
+Microsoft ONNX Runtime CPU 1.32.0 is included with its license and third-party
+notices. See ONNXRuntime-LICENSE.txt and ONNXRuntime-ThirdPartyNotices.txt.
+Optional downloads include Tencent Hy-MT3 1.8B (Apache 2.0, Hy-MT3.txt),
+using the CPU INT4 conversion at
+https://huggingface.co/skywood/realtrans-hy-mt3-1.8b-onnx-cpu
+and Supertonic 3 (OpenRAIL-M, Supertonic-3.txt) from
+https://huggingface.co/Supertone/supertonic-3
+Model licenses apply separately from the Volume Tools application license.
+
+Optional OPUS-MT models by Helsinki-NLP use direction-specific ONNX exports
+from https://huggingface.co/Xenova. Model cards and terms are published at
+https://huggingface.co/Helsinki-NLP/opus-mt-SOURCE-TARGET (language codes).
+Supertonic 2 is available from https://huggingface.co/Supertone/supertonic-2
+under OpenRAIL-M. Its license is downloaded with the model files.
