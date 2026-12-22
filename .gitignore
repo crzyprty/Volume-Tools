@@ -1,0 +1,34 @@
+/target/
+/dist/
+/2. Beyin/
+/.vs/
+*.pdb
+
+*.pfx
+*.p12
+*.pvk
+*.key
+*.msix
+/artifacts/signing/
+/certificates/private/
+
+# Machine-local downloads, build artifacts and credentials
+**/target/
+node_modules/
+playwright-report/
+test-results/
+.env
+.env.*
+!.env.example
+*.log
+*.dmp
+*.pem
+*.cer
+*.sys
+*.dll
+*.cat
+*.exe
+*.onnx
+*.safetensors
+/assets/models/*.bin
+!/assets/models/ggml-silero-v6.2.0.bin
