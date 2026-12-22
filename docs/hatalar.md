@@ -1,0 +1,50 @@
+# Volume Tools hata ve eksik listesi
+
+23 Aralık 2026 · [İncelenen kaynak](https://github.com/crzyprty/Volume-Tools/tree/4d875cd70629c304756bf27750b3082f2b45a125) · [Güncel GitHub kayıtları](https://github.com/crzyprty/Volume-Tools/issues) · [Dolby Atmos karşılaştırması](dolby-atmos.md)
+
+İlk incelemede dokuz kayıt açıldı. Altı DSP davranışı sayısal deneylerle tekrarlandı. İki bulgu aygıt seçim kodu ve kullanıcı belgelerinden geliyor. Sanal çıkışın dağıtımı önceden bilinen bir eksik. Bu liste inceleme anını gösterir. Durum ve düzeltme geçmişi için numaraya tıklayın.
+
+## Öncelikler
+
+| Kayıt | Öncelik | Etki ve kanıt | Kapanış ölçütü |
+| --- | --- | --- | --- |
+| [#1 · Sürücü dağıtımı](https://github.com/crzyprty/Volume-Tools/issues/1) | İlk kurulum | [Kurulum](../installer/VolumeTools.iss) yerel sanal çıkışı kurmuyor. Çalışan çıkış yoksa [otomatik rota](../crates/volume-tools-router/src/live.rs#L2204-L2231) başlayamıyor. | Normal Windows'ta imzalı yerel sürücüyle temiz kurulum, aygıt değişimi ve kaldırma sınansın. Rota yoksa ekran bunu açıkça bildirsin. |
+| [#2 · Yanlış sanal çıkış](https://github.com/crzyprty/Volume-Tools/issues/2) | Yüksek | [Eşleştirici](../crates/volume-tools-router/src/live.rs#L988-L993) adında `sysvad` geçen başka bir aygıtı da kabul ediyor. [Arama](../crates/volume-tools-router/src/live.rs#L1076-L1093) ilk eşleşmede duruyor. [INF](../driver/package/ComponentizedAudioSample.inf#L573-L578) örnek aygıt adını kullanıyor. | Projeye özgü kimlik doğrulansın. Yabancı SysVAD ilk sırada veya tek başına olduğunda yanlış çıkış seçilmesin. |
+| [#3 · Manuel pan](https://github.com/crzyprty/Volume-Tools/issues/3) | Yüksek | [7.1 → stereo yolunda](../crates/volume-boss-dsp/src/lib.rs#L3994-L4004) merkez kanalı varken vokalin sağ ve sol konumları aynı çıktıyı verdi. | Kullanılabilir görünen ayar istenen yönde etkili olsun. Ayrık kanalların korunması tercih ediliyorsa kısıt arayüzde gösterilsin. |
+| [#4 · Harita yüksekliği](https://github.com/crzyprty/Volume-Tools/issues/4) | Yüksek | [Hoparlör işlemi](../crates/volume-boss-dsp/src/lib.rs#L1876-L1921) elle ayarlanan Z bilgisini kullanmıyor. 6→6 ve 8→8 sonuçları iki yükseklikte de aynı. | Desteklenen yolda Z işlensin veya denetim gerekçesiyle kapatılsın. LFE ve kanal sırası korunsun. |
+| [#5 · Kulaklar arası süre](https://github.com/crzyprty/Volume-Tools/issues/5) | Orta | [60 örnek sınırı](../crates/volume-boss-dsp/src/binaural_hrir.rs#L625-L644) aynı yönün zaman farkını 192 kHz'de yaklaşık %52 kısaltıyor. | [Halka tampon ve filtre kuyruğu](../crates/volume-boss-dsp/src/binaural_hrir.rs#L699-L721) birlikte boyutlandırılsın. İki yönde de süre farkı 1 µs altında kalsın. |
+| [#6 · Boş paket çakışması](https://github.com/crzyprty/Volume-Tools/issues/6) | Düşük | [Dört bant da sol ön köşeye](../crates/volume-boss-dsp/src/lib.rs#L758-L814) geldiğinde dolu koordinatlar boş okunuyor. | Eski boş durum korunsun. Dört köşe, tümü dolu ve kısmen boş paketler geri açıldığında doğru okunsun. |
+| [#7 · Alttaki nesne](https://github.com/crzyprty/Volume-Tools/issues/7) | Kitaplık | [7.1.4 karıştırıcısında](../crates/volume-boss-dsp/src/object_scene.rs#L73-L119) tam aşağı yönlü nokta kaynağı başarı sonucuyla kayboluyor. | Desteklenmeyen yön açıkça reddedilsin veya yatay düzleme dağıtılsın. LFE'ye sinyal eklenmesin. |
+| [#8 · Geçersiz boyut](https://github.com/crzyprty/Volume-Tools/issues/8) | Kitaplık | [Doğrudan nesne eklenirken](../crates/volume-boss-dsp/src/object_scene.rs#L81-L116) geçersiz boyut 11 kanalı bozuyor. | Yazmadan önce boyut doğrulansın. Hata durumunda mevcut karışım korunsun. Kabul edilen verinin çıktıları sonlu kalsın. |
+| [#9 · Yardım metinleri](https://github.com/crzyprty/Volume-Tools/issues/9) | Yüksek | [SSS](../assets/faq.html#L393-L412) ve [gizlilik sayfası](../assets/privacy.html#L354-L367) kaldırılan `Play audio file` düğmesine yönlendiriyor. Amp, kazanç ve RAW açıklamaları tutarsız. | İki sayfa aynı davranışı anlatsın. Kaldırılmış düğme ve doğrulanmamış çıkış garantileri için içerik testi eklensin. |
+
+**Kapsam sınırları.** #1 için temiz makine kurulumu yapılmadı. #2'de seçim işlevi kaynaktan ayrı derlenerek dört örnek adla sınandı. `Speakers (Volume Tools)` ve `Speakers (Other SysVAD)` kabul edildi. `Speakers (Realtek)` ve `CABLE Input (VB-Audio Virtual Cable)` reddedildi. Fiziksel bir aygıt değiştirilmedi. #7 ve #8 genel nesne kitaplığında görüldü. Bu işlev mevcut [canlı rota](../crates/volume-tools-router/src/live.rs#L1443-L1504) tarafından çağrılmıyor. [VTOS girişi](../crates/volume-boss-dsp/src/vtos.rs#L13-L20) kendi metaveri doğrulamasını yapıyor.
+
+## Deneyleri tekrarlama
+
+Windows x64 Developer PowerShell, Rust MSVC ve depo kökü yeterli. [Çalıştırıcı](../.agents/spatial-audit.ps1) güncel DSP kaynağını ve [sekiz Rust testini](../.agents/spatial-audit.rs) doğrudan derler. Üretilen dosyalar `target/spatial-audit/` içinde kalır. Ses çalmaz, aygıt açmaz, sürücü kurmaz. Sonuçlar ana test paketinden ayrı tutulur.
+
+```powershell
+./.agents/spatial-audit.ps1
+```
+
+İncelenen sürümde **2 kontrol geçer, 6 test başarısız olur**. Başarısızlıklar beklenen davranışın sağlanmadığını bildirir ve komut sıfırdan farklı çıkış kodu verir. Tek deneyi seçmek için örneğin `./.agents/spatial-audit.ps1 manual_pan_with_discrete_center` çalıştırın. Düzeltmelerden sonra ilgili testler geçmeli. Bir kontrolün belirli bir ses yolunda sunulmamasına karar verilirse o kısıt ayrıca arayüz testiyle doğrulanmalı.
+
+| İlgili kayıt | Test adı | İlk ölçüm |
+| --- | --- | --- |
+| #3 kontrol | `front_pair_pan_control` | Ön sol ve sağ etkin, vokal X −0,8 → +0,8. En büyük mutlak örnek farkı 0,12334529. |
+| #3 | `manual_pan_with_discrete_center` | Aynı ön çifte 830 Hz merkez eklendi. Sağ ve sol konum arasındaki fark 0. |
+| #4 kontrol | `headphone_z_control` | Vokal ve genel Z −1 → +1, 8→2 çıkış farkı 0,02251710. |
+| #4 | `speaker_z_affects_both_layouts` | Aynı Z değişiminde 6→6 ve 8→8 farkı 0. |
+| #5 | `itd_time_is_independent_of_rate` | Balanced Studio, −90° yatay ve 0° düşey. 44,1 / 48 / 88,2 kHz için 655,82 µs. 96 / 176,4 / 192 kHz için 625,00 / 340,14 / 312,50 µs. |
+| #6 | `stage_corner_survives_packing` | Dört grubun her birinde (−1, −1) → `0x00000000` → dört `None`. |
+| #7 | `downward_point_does_not_silently_disappear` | Konum (0, 0, −1), boyut 0, kazanç 1, örnek 0,5. Giriş enerjisi 0,25, çıkış enerjisi 0. |
+| #8 | `nonfinite_size_does_not_damage_bed` | Başlangıçta her kanalda 0,125. `size = NaN` ile tek örnek 0,5 eklendiğinde `Ok(())` dönüyor, 12 kanalın 11'i geçersiz. |
+
+Harita testleri 48 kHz'de 8.192 kare, 3D açık, oda ve hareket kapalı, sabit kazanç ve her ölçümde yeni motor kullanır. Her iki örnekte de sonlu, sessiz olmayan çıkış doğrulanır. Aynı PCM girdisinde tek bir ekseni değiştirmek, denetimin sinyale ulaşıp ulaşmadığını sınar. Dinleyicinin sesi hangi yönden algıladığını ölçmez.
+
+## Yardım metinleri için kod denetimi
+
+- [Arayüz eşlemesi](../src/main.rs#L8261-L8288) üst uçta yaklaşık +50 dB ara kazanç üretir. [Genişletilmiş eğri](../crates/volume-tools-router/src/lib.rs#L22-L30) [canlı rotada](../crates/volume-tools-router/src/live.rs#L1434-L1441) etkinleşir. Böylece koruma öncesi hedef +100 dB'ye kadar çıkabilir. [Son aşama](../crates/volume-tools-router/src/master.rs#L198-L210) sinyali sınırlar. Bu sayılardan fiziksel çıkış şiddeti çıkarılamaz.
+- [Paylaşımlı mod önce denenir](../crates/volume-tools-router/src/live.rs#L1521-L1542). RAW, açık bir tercih veya geri dönüş yoludur. Amp düğmesi RAW sonucunu garanti etmez.
+- [Mevcut Playwright testleri](../qa/web/help.spec.js) başlıkları, taşmayı, sayfa hatalarını ve SSS bağlantılarını kontrol eder. Yanlış kullanım önerileri bu kontrollerden geçebilir.

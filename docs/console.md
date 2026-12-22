@@ -8,3 +8,9 @@ Bu tabloyu `.agents/qa.ps1` günceller. `+local` işareti henüz commit edilmemi
 | 2026-12-22 18:40:19Z | 21fda49bb344+local | powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\prepare-vad.ps1 | 0 | 1 |
 | 2026-12-22 18:40:28Z | 21fda49bb344+local | npm.cmd test | 0 | 39 |
 | 2026-12-22 18:41:28Z | 21fda49bb344+local | cargo test --workspace --locked --no-fail-fast | 0 | 12 |
+| 2026-12-22 21:19:33Z | 4d875cd70629 | git status --short --branch | 0 | 0 |
+| 2026-12-22 21:19:33Z | 4d875cd70629 | powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\prepare-vad.ps1 | 0 | 1 |
+| 2026-12-22 21:19:53Z | 4d875cd70629 | cargo test --workspace --locked --no-fail-fast | 101 | 204 |
+| 2026-12-22 21:23:41Z | 4d875cd70629 | cargo test --workspace --locked --no-fail-fast | 0 | 153 |
+| 2026-12-22 21:27:04Z | 4d875cd70629+local | npm.cmd test | 0 | 44 |
+| 2026-12-22 21:24:41Z | 4d875cd70629 | cmd.exe /d /c scripts\build-setup.cmd | 0 | 655 |

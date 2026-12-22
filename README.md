@@ -8,6 +8,8 @@ Windows x64 desktop audio controls written in Rust. The app includes a 3D stage,
 
 System-wide boost, spatial processing and EQ need a functioning Volume Tools virtual output. The installer does not install a driver or change Windows test mode. [Driver work](driver/README.md) remains open. Changing the stage while the route is inactive edits its settings without processing system audio. Start at a low playback level.
 
+[Dolby Atmos ile karşılaştırma](docs/dolby-atmos.md) · [Hata listesi ve tekrarlanabilir ses testleri](docs/hatalar.md) · [GitHub Issues](https://github.com/crzyprty/Volume-Tools/issues)
+
 Live dubbing can capture other applications independently via Windows process loopback on supported systems. It excludes this process to avoid translating its own speech. Local mode stores selected models in `%LOCALAPPDATA%\Volume Tools\models`. Online translation sends recognized text to the chosen service. See [privacy information](assets/privacy.html).
 
 ## Reproduce the build

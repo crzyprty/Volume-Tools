@@ -2,6 +2,25 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 23 Aralık 2026 · 1.3.8 ses incelemesi ve açık hatalar
+
+**Amaç** — Windows'ta Dolby Atmos for Headphones ve ev sineması desteğini Volume Tools'un canlı ses yoluyla karşılaştırmak, tekrarlanan sorunları proje içinde ve kendi GitHub deposunda izlemek. `git status -sb`, `git fetch origin`, `git log -5 --oneline --decorate` ve `git rev-list --left-right --count HEAD...origin/main` ile temiz, eşit `4d875cd` tabanı doğrulandı. Tahta MCP'de proje bağlamı ve ilgili notlar arandı. Microsoft ve Dolby'nin teknik belgeleri, canlı yönlendirici, DSP, sahne, sürücü ve kurulum kaynakları incelendi.
+
+**Teslim** — [Karşılaştırma](dolby-atmos.md), [hata listesi](hatalar.md), [deney kodu](../.agents/spatial-audit.rs) ve [çalıştırıcı](../.agents/spatial-audit.ps1) eklendi. `README.md`, bu günlük ve [komut özeti](console.md) güncellendi. GitHub API ile [#1–#9](https://github.com/crzyprty/Volume-Tools/issues?q=is%3Aissue+sort%3Acreated-asc) açıldı, başlık, gövde, etiket ve açık durumları geri okunarak doğrulandı. Uygulama ve sürücü kodu değiştirilmedi. Yeni sürüm çıkarılmadı.
+
+**Denemeler ve sonuçlar**
+
+- `./.agents/qa.ps1 status`, `./.agents/qa.ps1 prepare` ve `./scripts/prepare-ort.ps1` tamamlandı. CMake ilk kabukta bulunamadı. Ardından `./.agents/qa.ps1 rust` sırasında Whisper derlemesi, bu makinede v143 olmadığı için MSB8020 ile durdu. Başarısız CMake ara klasörü yerel günlük alanına ayrıldı. Visual Studio 18 x64 Developer PowerShell, Ninja ve LLVM ile tekrar çalıştırıldı. Test hedefleri toplamı 416 başarılı, 49 atlanan, 0 başarısız.
+- Derlenen test programı `spatial_tests --nocapture --test-threads=1` ile yeniden çalıştırıldı. İki test geçti. Üç menünün her birinde 10 farklı normalize edilmiş sinyal ve kapatma sonrası önceki yan/orta oranına dönüş doğrulandı.
+- `./.agents/spatial-audit.ps1` iki olumlu kontrol ve altı başarısız beklenti verdi. [#3–#8 için ölçümler](hatalar.md) kaydedildi. Ayrı `control` filtresi 2/2 geçti. `rustfmt --check --edition 2024 .agents/spatial-audit.rs` başarılı. Aygıt adını eşleştiren işlev ayrıca `rustc` ile yalıtılmış biçimde çalıştırıldı. Dört örnekten yabancı SysVAD adı da kabul edildi. Aygıt ayarlarına dokunulmadı.
+- `npm.cmd ci --ignore-scripts` ve `./.agents/qa.ps1 web` ile Chrome'da 360, 1280 ve 1920 pikselde 6/6 geçti. Kaldırılmış oynatma düğmesini ve farklı kazanç anlatımlarını mevcut düzen testleri yakalamıyor.
+- Önceki yerel kurulum dosyası yalnızca `target/qa-logs/` altında korundu. `./.agents/qa.ps1 setup` ile `scripts/build-setup.cmd` ve DSP öz sınaması geçti. Derlemede kullanılmayan kod ve LNK4098 uyarıları görüldü. İki dosya da 1.3.8.0. İlk kontrolde özetlerin eşit olacağı varsayımı yanlıştı. Ana paket imzasız, test paketinin yerel test imzası geçerli. `Get-AuthenticodeSignature` ve `Get-FileHash` ile doğrulandı. PE sağlama toplamı, sertifika kaydı, hizalama ve imza dışında içerik eşleşti.
+  - `VolumeTools-Setup.exe` SHA-256 `9AD5633B437775879B5955545F3323BE8F0A9B2487D656B0983575CFEAB7D0B2`
+  - `VolumeTools-Setup-Test.exe` SHA-256 `E8BCD5F28F5CD5AF16686938A24AC80C935F1512A47986FC8EB7DD2A6152A422`
+- Son [Actions çalışması](https://github.com/crzyprty/Volume-Tools/actions/runs/51138549369) başarılı. [Mevcut v1.3.8](https://github.com/crzyprty/Volume-Tools/releases/tag/v1.3.8) etiketi `21fda49` üzerinde. İndirilen 1.3.8.0 paketinin SHA-256 özeti hem GitHub API hem de yayın özet dosyasıyla yeniden eşleşti. Bu inceleme yalnızca Markdown ve `.agents/` yollarını değiştiriyor. Yayın iş akışı bu yolları dışlıyor.
+
+**Devam** — Önce imzalı yerel çıkış ve aygıt kimliği, ardından manuel pan, yükseklik ve örnekleme hızı ele alınmalı. Kablolu ve Bluetooth dinleme, gerçek sistem gecikmesi, temiz Windows kurulumu ve Dolby ile eşit seviyeli kör karşılaştırma yapılmadı. Deneyler açık sorunları belgeliyor, düzeltmeler henüz uygulanmadı.
+
 ## 22 Aralık 2026 · 1.3.8
 
 **Başlangıç** — Güncel Windows 1.3.7 çalışma kopyasından temiz bir GitHub deposuna geçildi. Eski proje kopyaları, geçmiş kurulumlar, model ağırlıkları ve test imzalı sürücüler taşınmadı. [Kaynak aktarımı](https://github.com/crzyprty/Volume-Tools/commit/ec184e8f75caf2a9eaeca58d0cf275ba2b591b76) sonrasında yerel ve uzak Git ağaçları karşılaştırıldı.
