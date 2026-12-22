@@ -1,0 +1,90 @@
+name: Windows QA and release
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md', '.agents/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  qa:
+    runs-on: windows-2022
+    timeout-minutes: 70
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+      LIBCLANG_PATH: 'C:\Program Files\LLVM\bin'
+      CARGO_BUILD_JOBS: '3'
+      _CL_: /Z7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test the shipped web pages
+        run: |
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test
+      - name: Prepare Windows build tools
+        run: |
+          rustup default stable
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          ./scripts/prepare-vad.ps1
+          ./scripts/prepare-ort.ps1
+      - name: Run Rust tests
+        run: cargo test --locked --workspace --no-fail-fast
+      - name: Build and verify both installers
+        run: |
+          ./scripts/build-setup.cmd
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = (Get-Content Cargo.toml | Select-String '^version = "([0-9]+\.[0-9]+\.[0-9]+)"$' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if (!$version) { throw 'Missing package version' }
+          foreach ($file in '../dist/VolumeTools-Setup.exe','../dist/VolumeTools-Setup-Test.exe','target/release/volume-tools.exe') {
+            if ((Get-Item $file).VersionInfo.FileVersionRaw.ToString() -ne "$version.0") { throw "Wrong version for $file" }
+          }
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item ../dist/VolumeTools-Setup.exe dist/
+          $hash = (Get-FileHash dist/VolumeTools-Setup.exe -Algorithm SHA256).Hash
+          "$hash  VolumeTools-Setup.exe" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          "v$version" | Set-Content dist/tag.txt -Encoding ascii
+          "### Volume Tools $version (unsigned)\n\nSHA256 $hash" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          path: dist/
+          if-no-files-found: error
+  release:
+    needs: qa
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-setup
+      - name: Publish verified setup for the current main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.txt
+          tag=$(tr -d '\r\n' < tag.txt)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          current=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [[ "$current" != "$GITHUB_SHA" ]]; then echo "Newer main commit detected"; exit 0; fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            old=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
+            if [[ "$old" != "$GITHUB_SHA" ]]; then echo "Bump the version before publishing changed code"; exit 1; fi
+            gh release upload "$tag" VolumeTools-Setup.exe SHA256SUMS.txt --clobber
+          else
+            gh release create "$tag" VolumeTools-Setup.exe SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "Volume Tools $tag" --notes "Unsigned Windows x64 setup. System-wide effects require a working Volume Tools driver. No driver is installed by this package. Source $GITHUB_SHA."
+          fi
