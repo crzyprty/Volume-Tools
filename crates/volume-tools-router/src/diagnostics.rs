@@ -252,7 +252,7 @@ fn actual_route_keeps_heights_separate_and_can_bypass() {
         height_pct: 50,
         ..Default::default()
     };
-    for (channels, mask) in [(8, 0x560f), (12, super::HEIGHT_714)] {
+    for (channels, mask) in [(8, crate::CHANNEL_MASK_5_1_2), (12, super::HEIGHT_714)] {
         let bed = if channels == 8 { 6 } else { 8 };
         trial.settings.1 = volume_boss_dsp::SOUND_3D_FLAG_ENABLED;
         let out = trial

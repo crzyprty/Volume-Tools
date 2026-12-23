@@ -34,13 +34,13 @@ try {
         [System.IO.Compression.ZipFileExtensions]::ExtractToFile($item, $path, $true)
     }
 } finally { $zip.Dispose() }
-# The portable release uses the same runtime layout as Setup.
-$release = Join-Path $PSScriptRoot '..\target\release\inference'
-$null = New-Item -ItemType Directory -Force -Path $release
+# Older Cargo releases start test binaries in deps. Prefer the pinned runtime there.
+$testDir = Join-Path $PSScriptRoot '..\target\debug\deps'
+$null = New-Item -ItemType Directory -Force -Path $testDir
 foreach ($name in $files.Values) {
     if ($name.EndsWith('.dll')) {
         $src = Join-Path $dir $name
-        $dst = Join-Path $release $name
+        $dst = Join-Path $testDir $name
         if (!(Test-Path -LiteralPath $dst) -or (Get-RuntimeDigest $src) -ne (Get-RuntimeDigest $dst)) {
             Copy-Item -LiteralPath $src -Destination $dst -Force
         }

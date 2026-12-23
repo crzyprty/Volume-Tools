@@ -13,6 +13,15 @@ fn main() {
     }
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR should be set"));
+    // The native recognizer imports ONNX Runtime before main. Windows can
+    // otherwise resolve the older system DLL before Cargo's PATH entries.
+    for dll in ["onnxruntime.dll", "onnxruntime_providers_shared.dll"] {
+        let runtime = PathBuf::from("target/inference").join(dll);
+        println!("cargo:rerun-if-changed={}", runtime.display());
+        if runtime.is_file() {
+            fs::copy(&runtime, out_dir.join(dll)).expect("stage ONNX Runtime for the test binary");
+        }
+    }
     let ico_bytes = fs::read("assets/icons/windows/VolumeTools.ico")
         .expect("assets/icons/windows/VolumeTools.ico should exist");
     let meta = win32_res::PeMetadata {
@@ -20,8 +29,8 @@ fn main() {
         internal_name: "VolumeTools",
         original_filename: "VolumeTools.exe",
         product_name: "Volume Tools",
-        version_quad: [1, 3, 10, 0],
-        version_text: "1.3.10.0",
+        version_quad: [1, 3, 11, 0],
+        version_text: "1.3.11.0",
         assembly_name: "VolumeTools.App",
         require_admin: false,
     };

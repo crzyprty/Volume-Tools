@@ -19,6 +19,79 @@ use volume_boss_dsp::{
 
 pub const VIRTUAL_ENDPOINT_NAME: &str = "Volume Tools";
 
+// WAVEFORMATEXTENSIBLE speaker positions. Keep these values in one place so
+// routing, dialogue output and tests agree on the Windows channel order.
+pub const SPEAKER_FRONT_LEFT: u32 = 0x0001;
+pub const SPEAKER_FRONT_RIGHT: u32 = 0x0002;
+pub const SPEAKER_FRONT_CENTER: u32 = 0x0004;
+pub const SPEAKER_LOW_FREQUENCY: u32 = 0x0008;
+pub const SPEAKER_BACK_LEFT: u32 = 0x0010;
+pub const SPEAKER_BACK_RIGHT: u32 = 0x0020;
+pub const SPEAKER_SIDE_LEFT: u32 = 0x0200;
+pub const SPEAKER_SIDE_RIGHT: u32 = 0x0400;
+pub const SPEAKER_TOP_FRONT_LEFT: u32 = 0x1000;
+pub const SPEAKER_TOP_FRONT_RIGHT: u32 = 0x4000;
+pub const SPEAKER_TOP_BACK_LEFT: u32 = 0x8000;
+pub const SPEAKER_TOP_BACK_RIGHT: u32 = 0x20000;
+
+pub const CHANNEL_MASK_MONO: u32 = SPEAKER_FRONT_CENTER;
+pub const CHANNEL_MASK_STEREO: u32 = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT;
+pub const CHANNEL_MASK_5_1: u32 = SPEAKER_FRONT_LEFT
+    | SPEAKER_FRONT_RIGHT
+    | SPEAKER_FRONT_CENTER
+    | SPEAKER_LOW_FREQUENCY
+    | SPEAKER_SIDE_LEFT
+    | SPEAKER_SIDE_RIGHT;
+pub const CHANNEL_MASK_7_1: u32 = CHANNEL_MASK_5_1 | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT;
+pub const CHANNEL_MASK_5_1_REAR: u32 = SPEAKER_FRONT_LEFT
+    | SPEAKER_FRONT_RIGHT
+    | SPEAKER_FRONT_CENTER
+    | SPEAKER_LOW_FREQUENCY
+    | SPEAKER_BACK_LEFT
+    | SPEAKER_BACK_RIGHT;
+pub const CHANNEL_MASK_5_1_2: u32 =
+    CHANNEL_MASK_5_1 | SPEAKER_TOP_FRONT_LEFT | SPEAKER_TOP_FRONT_RIGHT;
+pub const CHANNEL_MASK_7_1_4: u32 = CHANNEL_MASK_7_1
+    | SPEAKER_TOP_FRONT_LEFT
+    | SPEAKER_TOP_FRONT_RIGHT
+    | SPEAKER_TOP_BACK_LEFT
+    | SPEAKER_TOP_BACK_RIGHT;
+
+pub fn canonical_channel_mask(channels: usize) -> Option<u32> {
+    match channels {
+        1 => Some(CHANNEL_MASK_MONO),
+        2 => Some(CHANNEL_MASK_STEREO),
+        6 => Some(CHANNEL_MASK_5_1),
+        8 => Some(CHANNEL_MASK_7_1),
+        12 => Some(CHANNEL_MASK_7_1_4),
+        _ => None,
+    }
+}
+
+fn channel_index(mask: u32, bit: u32) -> Option<usize> {
+    (mask & bit != 0).then(|| (mask & bit.wrapping_sub(1)).count_ones() as usize)
+}
+
+/// Use declared positions, including non-standard orders. Only assume a front
+/// pair when the device provides no usable position information.
+pub fn dialogue_channel_gains(channels: usize, mask: Option<u32>) -> Vec<f32> {
+    let mut gains = vec![0.0; channels];
+    if let Some(mask) = mask.filter(|value| value.count_ones() as usize == channels) {
+        if let Some(index) = channel_index(mask, SPEAKER_FRONT_CENTER) {
+            gains[index] = 1.0;
+        } else {
+            for bit in [SPEAKER_FRONT_LEFT, SPEAKER_FRONT_RIGHT] {
+                if let Some(index) = channel_index(mask, bit) {
+                    gains[index] = 1.0;
+                }
+            }
+        }
+    } else {
+        gains.iter_mut().take(2).for_each(|gain| *gain = 1.0);
+    }
+    gains
+}
+
 /// The original shared control keeps the 0..31623 curve. Extend only
 /// the protected renderer, without changing persisted volume or the C ABI.
 pub fn requested_gain(hundredths: u16, extended: bool) -> f32 {
@@ -197,41 +270,31 @@ impl SpeechMask {
     }
 
     fn process(&mut self, samples: &mut [f32], channels: u32) {
-        if (channels != 2 && channels != 8) || (self.wet == 0.0 && self.target == 0.0) {
+        let channels = channels as usize;
+        if !matches!(channels, 2 | 6 | 8 | 12) || (self.wet == 0.0 && self.target == 0.0) {
             return;
         }
-        if channels == 2 {
-            for frame in samples.as_chunks_mut::<2>().0 {
-                self.wet += (self.target - self.wet) * self.smoothing;
-                if self.wet < 0.0001 && self.target == 0.0 {
-                    self.wet = 0.0;
-                    continue;
-                }
-                let mid = (frame[0] + frame[1]) * 0.5;
-                let speech = self.low_pass.process(
-                    self.high_pass.process(mid, &self.high_pass_coeffs),
-                    &self.low_pass_coeffs,
-                );
-                let removed = speech * self.wet;
+        for frame in samples.chunks_exact_mut(channels) {
+            self.wet += (self.target - self.wet) * self.smoothing;
+            if self.wet < 0.0001 && self.target == 0.0 {
+                self.wet = 0.0;
+                continue;
+            }
+            // Discrete dialogue must not leak into otherwise silent front channels.
+            let mid = if channels == 2 {
+                (frame[0] + frame[1]) * 0.5
+            } else {
+                frame[2]
+            };
+            let speech = self.low_pass.process(
+                self.high_pass.process(mid, &self.high_pass_coeffs),
+                &self.low_pass_coeffs,
+            );
+            let removed = speech * self.wet;
+            if channels == 2 {
                 frame[0] -= removed;
                 frame[1] -= removed;
-            }
-        } else {
-            for frame in samples.as_chunks_mut::<8>().0 {
-                self.wet += (self.target - self.wet) * self.smoothing;
-                if self.wet < 0.0001 && self.target == 0.0 {
-                    self.wet = 0.0;
-                    continue;
-                }
-                // In 7.1 surround, speech sits primarily in Center (FC = frame[2]) and phantom FL/FR.
-                let mid = frame[2] * 0.72 + (frame[0] + frame[1]) * 0.25;
-                let speech = self.low_pass.process(
-                    self.high_pass.process(mid, &self.high_pass_coeffs),
-                    &self.low_pass_coeffs,
-                );
-                let removed = speech * self.wet;
-                frame[0] -= removed * 0.65;
-                frame[1] -= removed * 0.65;
+            } else {
                 frame[2] -= removed;
             }
         }
@@ -386,7 +449,9 @@ impl RouterDsp {
             if channels <= 8 && self.direct_playback() {
                 return self.direct_output(samples, channels as usize);
             }
-            if channels == 2 && (self.speech_mask.target > 0.0 || self.speech_mask.wet > 0.0) {
+            if matches!(channels, 2 | 6 | 8 | 12)
+                && (self.speech_mask.target > 0.0 || self.speech_mask.wet > 0.0)
+            {
                 // The mask precedes the core DSP's input sanitation. Keep invalid
                 // samples out of the mask's persistent filter state as well.
                 for sample in samples.iter_mut() {
@@ -825,6 +890,112 @@ mod tests {
     }
 
     #[test]
+    fn speech_mask_handles_multichannel_beds_without_touching_lfe_or_height() {
+        for channels in [6usize, 8, 12] {
+            let mut mask = SpeechMask::new(48_000.0);
+            mask.target = 0.90;
+            let mut samples = vec![0.0_f32; 48_000 * channels];
+            for (i, frame) in samples.chunks_exact_mut(channels).enumerate() {
+                let voice = (i as f32 * 2.0 * std::f32::consts::PI * 1000.0 / 48_000.0).sin() * 0.5;
+                frame[0] = voice;
+                frame[1] = voice;
+                frame[2] = voice;
+                frame[3] = 0.25;
+                if channels >= 8 {
+                    frame[6] = 0.125;
+                    frame[7] = -0.125;
+                }
+                if channels == 12 {
+                    frame[8] = 0.2;
+                    frame[9] = -0.2;
+                    frame[10] = 0.15;
+                    frame[11] = -0.15;
+                }
+            }
+            let original = samples.clone();
+            mask.process(&mut samples, channels as u32);
+            let rms = |channel: usize, signal: &[f32]| {
+                (signal
+                    .chunks_exact(channels)
+                    .skip(48_000 / 2)
+                    .map(|frame| frame[channel] * frame[channel])
+                    .sum::<f32>()
+                    / (48_000 / 2) as f32)
+                    .sqrt()
+            };
+            assert!(
+                rms(2, &samples) < rms(2, &original) * 0.55,
+                "channels={channels}"
+            );
+            for (out, input) in samples
+                .chunks_exact(channels)
+                .zip(original.chunks_exact(channels))
+            {
+                assert_eq!(&out[..2], &input[..2]);
+                assert_eq!(&out[3..], &input[3..]);
+            }
+        }
+    }
+
+    #[test]
+    fn live_multichannel_route_attenuates_center_and_preserves_other_channels() {
+        for n in [6usize, 8] {
+            let mut dsp = RouterDsp::new(48_000., 100, false);
+            dsp.set_live_route_mode(true);
+            dsp.set_mask_percent(100);
+            let mut data = vec![0.; 12_000 * n];
+            for (i, frame) in data.chunks_exact_mut(n).enumerate() {
+                frame[2] = 0.1 * (std::f32::consts::TAU * i as f32 / 48.).sin();
+                frame[3..].fill(0.03);
+            }
+            let before = data.clone();
+            assert_eq!(dsp.process_interleaved(&mut data, n as u32).status, 0);
+            let mut peak = 0.0f32;
+            for (a, b) in data.chunks_exact(n).zip(before.chunks_exact(n)).skip(6000) {
+                peak = peak.max(a[2].abs());
+                assert_eq!(&a[0..2], &b[0..2]);
+                assert_eq!(&a[3..], &b[3..]);
+            }
+            assert!(peak < 0.055, "{n} channels, peak {peak}");
+        }
+    }
+
+    #[test]
+    fn dialogue_channel_gains_keep_surround_lfe_and_height_silent() {
+        assert_eq!(dialogue_channel_gains(2, Some(0x18)), [0., 0.]);
+        assert_eq!(dialogue_channel_gains(2, Some(0x0c)), [1., 0.]);
+        assert_eq!(dialogue_channel_gains(8, Some(CHANNEL_MASK_5_1_2))[2], 1.);
+        assert_eq!(
+            dialogue_channel_gains(6, Some(CHANNEL_MASK_7_1)),
+            dialogue_channel_gains(6, None)
+        );
+        assert_eq!(
+            dialogue_channel_gains(1, Some(CHANNEL_MASK_MONO)),
+            vec![1.0]
+        );
+        assert_eq!(
+            dialogue_channel_gains(2, Some(CHANNEL_MASK_STEREO)),
+            vec![1.0, 1.0]
+        );
+        assert_eq!(
+            dialogue_channel_gains(6, Some(CHANNEL_MASK_5_1)),
+            vec![0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            dialogue_channel_gains(8, Some(CHANNEL_MASK_7_1)),
+            vec![0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            dialogue_channel_gains(12, Some(CHANNEL_MASK_7_1_4)),
+            vec![0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            dialogue_channel_gains(6, None),
+            vec![1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+        );
+    }
+
+    #[test]
     fn protected_volume_slew_is_independent_of_short_packet_size() {
         for rate in [44100, 48000, 96000, 192000] {
             let mut gains = Vec::new();
@@ -963,6 +1134,7 @@ mod tests {
     fn router_dsp_processes_8_channel_7_1_into_binaural_stereo_with_speech_mask() {
         let mut dsp = RouterDsp::new(48_000.0, 150, true);
         dsp.set_hrtf_profile(2);
+        dsp.set_mask_percent(100);
         let frames = 256usize;
         let mut in_7_1 = vec![0.0_f32; frames * 8];
         let center_tone = volume_boss_dsp::generate_sine_wave(900.0, 48_000.0, frames, 0.4);

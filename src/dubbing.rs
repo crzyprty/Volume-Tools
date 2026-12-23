@@ -370,34 +370,113 @@ fn validate_provider(settings: &TranslationSettings) -> Result<(), String> {
     Ok(())
 }
 
+fn resolve_local_languages(
+    settings: &TranslationSettings,
+    source: Option<&str>,
+    target: &str,
+) -> Result<(String, String), String> {
+    if settings.provider != TranslationProvider::Local {
+        return Err("Local model validation requires the Local provider.".into());
+    }
+    settings.local.validate(source, target)?;
+    let source = source
+        .map(models::language_code)
+        .or_else(|| settings.local.fixed_source().map(str::to_owned))
+        .unwrap_or_else(|| {
+            if target.starts_with("en-") {
+                "tr"
+            } else {
+                "en"
+            }
+            .into()
+        });
+    let dst = if settings.local.mt == models::Mt::Hy {
+        source_lang_short(target).ok_or("Unsupported target language")?
+    } else {
+        models::language_code(target)
+    };
+    Ok((source, dst))
+}
+
+fn resolve_current_local_languages(
+    settings: &TranslationSettings,
+) -> Result<(String, String), String> {
+    let source = get_source_lang();
+    let target = target_locale();
+    resolve_local_languages(settings, source.as_deref(), &target)
+}
+
+fn translation_sample(source: &str) -> Result<&'static str, String> {
+    Ok(match models::language_code(source).as_str() {
+        "ar" => "أين محطة القطار؟",
+        "cs" => "Kde je vlakové nádraží?",
+        "de" => "Wo ist der Bahnhof?",
+        "es" => "¿Dónde está la estación de tren?",
+        "fi" => "Missä rautatieasema on?",
+        "fr" => "Où est la gare ?",
+        "it" => "Dov'è la stazione?",
+        "ja" => "駅はどこですか？",
+        "nl" => "Waar is het treinstation?",
+        "pl" => "Gdzie jest dworzec kolejowy?",
+        "ru" => "Где вокзал?",
+        "sv" => "Var ligger tågstationen?",
+        "tr" => "Tren istasyonu nerede?",
+        "uk" => "Де залізнична станція?",
+        "zh" => "火车站在哪里？",
+        "en" => "Where is the train station?",
+        "ko" => "기차역은 어디에 있나요?",
+        "th" => "สถานีรถไฟอยู่ที่ไหน",
+        "vi" => "Ga tàu ở đâu?",
+        "ms" => "Di manakah stesen kereta api?",
+        "tl" => "Nasaan ang istasyon ng tren?",
+        "id" => "Di mana stasiun kereta?",
+        "pt" => "Onde fica a estação de trem?",
+        "az" => "Dəmiryol stansiyası haradadır?",
+        "kk" => "Теміржол вокзалы қайда?",
+        "uz" => "Poyezd bekati qayerda?",
+        "hi" => "रेलवे स्टेशन कहाँ है?",
+        "el" => "Πού είναι ο σιδηροδρομικός σταθμός;",
+        _ => return Err("No sample for this language".into()),
+    })
+}
+
 /// Only public, built-in examples are sent. No live audio or transcript is read.
 pub fn test_translation(settings: &TranslationSettings) -> Result<String, String> {
+    test_translation_for(settings, get_source_lang().as_deref(), &target_locale())
+}
+
+fn test_translation_for(
+    settings: &TranslationSettings,
+    source: Option<&str>,
+    target: &str,
+) -> Result<String, String> {
     validate_provider(settings)?;
-    let pair = (settings.provider == TranslationProvider::Local)
-        .then(|| settings.local.mt.pair()).flatten();
-    let (src, dst) = pair.map_or(("en", "tr"), |p| (p.source, p.target));
-    let sample = match src {
-        "ar" => "أين محطة القطار؟", "cs" => "Kde je vlakové nádraží?",
-        "de" => "Wo ist der Bahnhof?", "es" => "¿Dónde está la estación de tren?",
-        "fi" => "Missä rautatieasema on?", "fr" => "Où est la gare ?",
-        "it" => "Dov'è la stazione?", "ja" => "駅はどこですか？",
-        "nl" => "Waar is het treinstation?", "pl" => "Gdzie jest dworzec kolejowy?",
-        "ru" => "Где вокзал?", "sv" => "Var ligger tågstationen?",
-        "tr" => "Tren istasyonu nerede?", "uk" => "Де залізнична станція?",
-        "zh" => "火车站在哪里？", "en" => "Where is the train station?",
-        _ => return Err("No sample for this language".into()),
+    let (src, dst) = if settings.provider == TranslationProvider::Local {
+        resolve_local_languages(settings, source, target)?
+    } else {
+        let dst = source_lang_short(target).ok_or("Unsupported target language")?;
+        let src = source.unwrap_or(if dst == "en" { "tr" } else { "en" });
+        (src.to_owned(), dst)
     };
-    let output = translate::translate_text(sample, Some(src), dst, settings)?;
+    if src == dst {
+        return Err("Same language. Choose a different target to test translation.".into());
+    }
+    let sample = translation_sample(&src)?;
+    let output = translate::translate_text(sample, Some(&src), &dst, settings)?;
     if output.trim().eq_ignore_ascii_case(sample) {
         return Err("Untranslated sample".into());
     }
-    Ok(format!("{} · {src} → {dst} · {}", settings.provider.label(), output.chars().take(100).collect::<String>()))
+    Ok(format!(
+        "{} · {src} → {dst} · {}",
+        settings.provider.label(),
+        output.chars().take(100).collect::<String>()
+    ))
 }
 
 pub fn save_translation_settings(settings: &TranslationSettings) -> Result<(), String> {
     validate_provider(settings)?;
     if settings.provider == TranslationProvider::Local {
-        settings.local.validate(get_source_lang().as_deref(), &target_locale())?;
+        resolve_current_local_languages(settings)?;
     }
     let user = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
     let (key, _) = user
@@ -445,7 +524,9 @@ pub fn save_translation_settings(settings: &TranslationSettings) -> Result<(), S
         )
         .map_err(|error| format!("Could not save protected API key: {error}"))?;
     }
-    if settings.provider == TranslationProvider::Local { settings.local.save(&key)?; }
+    if settings.provider == TranslationProvider::Local {
+        settings.local.save(&key)?;
+    }
     key.set_value(TRANSLATION_PROVIDER_VALUE, &settings.provider.label())
         .map_err(|error| format!("Could not save translator: {error}"))?;
     route_changed();
@@ -603,11 +684,13 @@ pub fn get_voice_mode() -> VoiceMode {
 pub const DEFAULT_MASK_PERCENT: u32 = 100;
 
 pub fn get_mask_percent() -> u32 {
-    crate::setting_values::read("MaskPercent").unwrap_or(0).min(100)
+    crate::setting_values::read("MaskPercent")
+        .unwrap_or(0)
+        .min(100)
 }
 
-pub fn save_mask_percent(percent:u32) {
-    crate::setting_values::write("MaskPercent",percent.min(100));
+pub fn save_mask_percent(percent: u32) {
+    crate::setting_values::write("MaskPercent", percent.min(100));
 }
 
 pub fn get_speech_speed_percent() -> u32 {
@@ -1584,20 +1667,22 @@ pub fn trim_pcm_silence(samples: &[f32], channels: usize, sample_rate: u32) -> V
 }
 #[path = "dubbing/gpu.rs"]
 mod gpu;
-#[path = "dubbing/qwen.rs"]
-mod qwen;
-#[path = "dubbing/voice_model.rs"]
-mod voice_model;
 #[path = "dubbing/local.rs"]
 mod local;
 #[path = "dubbing/models.rs"]
 pub(crate) mod models;
+#[path = "dubbing/offline.rs"]
+mod offline;
+#[path = "dubbing/qwen.rs"]
+mod qwen;
 #[path = "dubbing/recognition.rs"]
 mod recognition;
 #[path = "dubbing/speech.rs"]
 mod speech;
 #[path = "dubbing/unicode_text.rs"]
 pub(crate) mod unicode_text;
+#[path = "dubbing/voice_model.rs"]
+mod voice_model;
 
 #[allow(unused_imports)]
 pub use unicode_text::{is_rtl_text, shape_for_visual_display};
@@ -1644,12 +1729,26 @@ fn determine_sample_format(wave: &windows::Win32::Media::Audio::WAVEFORMATEX) ->
     }
 }
 
+/// # Safety
+/// The format must point to the complete WASAPI allocation including cbSize bytes.
+unsafe fn wave_channel_mask(wave: &windows::Win32::Media::Audio::WAVEFORMATEX) -> Option<u32> {
+    if wave.wFormatTag != 0xFFFE || wave.cbSize < 22 {
+        return None;
+    }
+    let ext = unsafe {
+        &*(wave as *const _ as *const windows::Win32::Media::Audio::WAVEFORMATEXTENSIBLE)
+    };
+    let mask = unsafe { std::ptr::addr_of!(ext.dwChannelMask).read_unaligned() };
+    (mask.count_ones() == u32::from(wave.nChannels)).then_some(mask)
+}
+
 fn write_frames_to_buffer<F>(
     p_data: *mut u8,
     offset: usize,
     count: usize,
     dev_ch: usize,
     fmt: SampleFormat,
+    channel_gains: &[f32],
     get_sample: F,
 ) where
     F: Fn(usize) -> f32,
@@ -1663,7 +1762,11 @@ fn write_frames_to_buffer<F>(
                 // a bounded signal and behaves consistently across float and integer formats.
                 let s_val = get_sample(offset + f).clamp(-0.98, 0.98);
                 for c in 0..dev_ch {
-                    float_slice[f * dev_ch + c] = s_val;
+                    float_slice[f * dev_ch + c] = if channel_gains[c] == 0.0 {
+                        0.0
+                    } else {
+                        s_val * channel_gains[c]
+                    };
                 }
             }
         }
@@ -1672,9 +1775,8 @@ fn write_frames_to_buffer<F>(
                 unsafe { std::slice::from_raw_parts_mut(p_data as *mut i16, count * dev_ch) };
             for f in 0..count {
                 let s_val = get_sample(offset + f).clamp(-1.0, 1.0);
-                let i_val = (s_val * 32767.0) as i16;
                 for c in 0..dev_ch {
-                    int_slice[f * dev_ch + c] = i_val;
+                    int_slice[f * dev_ch + c] = (s_val * channel_gains[c] * 32767.0) as i16;
                 }
             }
         }
@@ -1682,11 +1784,11 @@ fn write_frames_to_buffer<F>(
             let byte_slice = unsafe { std::slice::from_raw_parts_mut(p_data, count * dev_ch * 3) };
             for f in 0..count {
                 let s_val = get_sample(offset + f).clamp(-1.0, 1.0);
-                let i_val = (s_val * 8388607.0) as i32;
-                let b0 = (i_val & 0xFF) as u8;
-                let b1 = ((i_val >> 8) & 0xFF) as u8;
-                let b2 = ((i_val >> 16) & 0xFF) as u8;
                 for c in 0..dev_ch {
+                    let i_val = (s_val * channel_gains[c] * 8388607.0) as i32;
+                    let b0 = (i_val & 0xFF) as u8;
+                    let b1 = ((i_val >> 8) & 0xFF) as u8;
+                    let b2 = ((i_val >> 16) & 0xFF) as u8;
                     let base = (f * dev_ch + c) * 3;
                     byte_slice[base] = b0;
                     byte_slice[base + 1] = b1;
@@ -1699,9 +1801,8 @@ fn write_frames_to_buffer<F>(
                 unsafe { std::slice::from_raw_parts_mut(p_data as *mut i32, count * dev_ch) };
             for f in 0..count {
                 let s_val = get_sample(offset + f).clamp(-1.0, 1.0);
-                let i_val = (s_val * 2147483647.0) as i32;
                 for c in 0..dev_ch {
-                    int_slice[f * dev_ch + c] = i_val;
+                    int_slice[f * dev_ch + c] = (s_val * channel_gains[c] * 2147483647.0) as i32;
                 }
             }
         }
@@ -1767,7 +1868,9 @@ fn play_pcm_wasapi_cancellable(
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
                     .map_err(|e| format!("render enumerator: {e}"))?;
 
-            let device = if let Some(target_id) = volume_tools_router::routed_output_id().or_else(get_dubbing_output_device) {
+            let device = if let Some(target_id) =
+                volume_tools_router::routed_output_id().or_else(get_dubbing_output_device)
+            {
                 let wide: Vec<u16> = target_id.encode_utf16().chain(std::iter::once(0)).collect();
                 enumerator
                     .GetDevice(windows::core::PCWSTR(wide.as_ptr()))
@@ -1782,8 +1885,15 @@ fn play_pcm_wasapi_cancellable(
             let output_id = crate::audio::read_endpoint_id(&device)?;
             let output_id = volume_tools_router::dubbing_capture_endpoint_id(&output_id)?;
             if volume_tools_router::Listening::current().spatial_voice {
-                let _duck = ducking::Guard::begin(&enumerator, effective_mask_percent(get_mask_percent()));
-                if volume_tools_router::spatial::play_voice(&output_id, &enveloped, sample_rate, channels, &cancelled)? {
+                let _duck =
+                    ducking::Guard::begin(&enumerator, effective_mask_percent(get_mask_percent()));
+                if volume_tools_router::spatial::play_voice(
+                    &output_id,
+                    &enveloped,
+                    sample_rate,
+                    channels,
+                    &cancelled,
+                )? {
                     return Ok(());
                 }
             }
@@ -1830,7 +1940,12 @@ fn play_pcm_wasapi_cancellable(
 
             let dev_rate = wave.nSamplesPerSec;
             let dev_ch = wave.nChannels as usize;
+            let channel_gains =
+                volume_tools_router::dialogue_channel_gains(dev_ch, wave_channel_mask(wave));
 
+            if !channel_gains.iter().any(|&gain| gain > 0.) {
+                return Err("Playback layout has no front speakers.".into());
+            }
             let src_frames = enveloped.len() / channels;
             let ratio = sample_rate as f64 / dev_rate as f64;
             let dst_frames = (src_frames as f64 / ratio) as usize;
@@ -1875,6 +1990,7 @@ fn play_pcm_wasapi_cancellable(
                     prefill_frames,
                     dev_ch,
                     fmt,
+                    &channel_gains,
                     get_interpolated_sample,
                 );
                 render_client
@@ -1883,7 +1999,8 @@ fn play_pcm_wasapi_cancellable(
                 offset += prefill_frames;
             }
 
-            let _duck = ducking::Guard::begin(&enumerator, effective_mask_percent(get_mask_percent()));
+            let _duck =
+                ducking::Guard::begin(&enumerator, effective_mask_percent(get_mask_percent()));
             audio_client
                 .Start()
                 .map_err(|e| format!("render start: {e}"))?;
@@ -1918,6 +2035,7 @@ fn play_pcm_wasapi_cancellable(
                     to_write,
                     dev_ch,
                     fmt,
+                    &channel_gains,
                     get_interpolated_sample,
                 );
 
@@ -2066,12 +2184,12 @@ pub fn format_as_html(history: &[(String, String)]) -> String {
 }
 
 static SETTINGS_REVISION: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[path = "dubbing/ducking.rs"]
+mod ducking;
 #[path = "dubbing/input.rs"]
 mod input;
 #[path = "dubbing/pipeline.rs"]
 mod pipeline;
-#[path = "dubbing/ducking.rs"]
-mod ducking;
 #[path = "dubbing/translate.rs"]
 mod translate;
 #[cfg(test)]

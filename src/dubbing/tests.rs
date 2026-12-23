@@ -455,6 +455,7 @@ fn float_render_boundary_never_sends_clipping_spikes_to_the_audio_device() {
         2,
         1,
         SampleFormat::Float32,
+        &[1.0],
         |frame| if frame == 0 { 1.4 } else { -1.4 },
     );
     assert_eq!(output, [0.98, -0.98]);
@@ -580,8 +581,47 @@ fn quick_model_compatibility() {
     assert_eq!(translate::translate_text("test",Some("tr"),"tr",&cfg).unwrap(), "test");
     for voice in Voice::PICKS {
         c.voice = voice;
-        assert!(c.validate(Some("en"), "tr-TR").is_ok());
+        let supported = voice.archive().map_or(!voice.v2(), |p| p.supports("tr-TR"));
+        assert_eq!(c.validate(Some("en"), "tr-TR").is_ok(), supported);
     }
+}
+
+#[test]
+fn every_opus_pair_has_source_and_target_menu_entries() {
+    for (model, _, _) in models::Mt::MENU {
+        if let Some(pair) = model.pair() {
+            assert!(
+                crate::languages::TARGET_LANGUAGES
+                    .iter()
+                    .any(|(tag, _, _)| super::models::language_code(tag) == pair.source),
+                "missing source language for {model:?}"
+            );
+            assert!(
+                crate::languages::TARGET_LANGUAGES
+                    .iter()
+                    .any(|(tag, _, _)| super::models::language_code(tag) == pair.target),
+                "missing target language for {model:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn local_model_validation_and_test_languages_use_the_same_pair() {
+    let settings = TranslationSettings {
+        provider: TranslationProvider::Local,
+        local: models::Choices {
+            mt: models::Mt::OpusEnCs,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert_eq!(
+        super::resolve_local_languages(&settings, None, "cs-CZ").unwrap(),
+        ("en".to_owned(), "cs".to_owned())
+    );
+    assert!(super::resolve_local_languages(&settings, None, "fi-FI").is_err());
+    assert!(super::resolve_local_languages(&settings, Some("de"), "cs-CZ").is_err());
 }
 
 #[test]
@@ -592,10 +632,24 @@ fn exercise_quick_translations() {
     for id in models::Mt::PICKS {
         settings.local.mt = id;
         let expected = match id.pair().map(|p| p.target).unwrap_or("tr") {
-            "de" => "bahnhof", "es" => "estación", "fr" => "gare", "it" => "stazione",
-            "en" => "station", "tr" => "istasyon", _ => unreachable!(),
+            "de" => "bahnhof",
+            "es" => "estación",
+            "fr" => "gare",
+            "it" => "stazione",
+            "en" => "station",
+            "tr" => "istasyon",
+            "fi" => "asema",
+            "cs" => "nádraží",
+            "ru" => "вокзал",
+            _ => unreachable!(),
         };
-        match test_translation(&settings) {
+        let dst = id.pair().map_or("tr", |p| p.target);
+        let target = crate::languages::TARGET_LANGUAGES
+            .iter()
+            .find(|(tag, _, _)| models::language_code(tag) == dst)
+            .unwrap()
+            .0;
+        match test_translation_for(&settings, None, target) {
             Ok(s) if s.to_lowercase().contains(expected) => eprintln!("Translated {id:?}"),
             Ok(_) => failures.push(format!("{id:?} unexpected translation")),
             Err(e) => failures.push(format!("{id:?} {e}")),
@@ -664,9 +718,58 @@ fn provider_dispatch_with_synthetic_responses() {
             custom_endpoint:"https://example.invalid/v1/chat/completions".into(),
             custom_model:"demo".into(),..Default::default()
         };
-        if let Some(chat)=s.chat_settings_mut(provider) {chat.api_key="fixture".into();}
-        let result=test_translation(&s).unwrap();
-        assert!(result.ends_with("Merhaba"),"{provider:?}");
+        if let Some(chat) = s.chat_settings_mut(provider) {
+            chat.api_key = "fixture".into();
+        }
+        let result = test_translation_for(&s, Some("en"), "tr-TR").unwrap();
+        assert!(result.ends_with("Merhaba"), "{provider:?}");
         EXPECT_PROVIDER.set(None);
+    }
+}
+
+#[test]
+fn test_examples_cover_the_language_menu() {
+    for (locale, _, _) in crate::languages::TARGET_LANGUAGES {
+        assert!(
+            translation_sample(&source_lang_short(locale).unwrap()).is_ok(),
+            "{locale}"
+        );
+    }
+    let c = models::Choices::default();
+    assert!(c.validate(Some("xx"), "tr-TR").is_err());
+    assert!(c.validate(None, "xx-XX").is_err());
+}
+
+#[test]
+fn every_playback_format_writes_only_center_on_surround_outputs() {
+    use windows::Win32::Media::Audio::WAVEFORMATEXTENSIBLE;
+    for mask in [0x3fu32, 0x60f, 0x63f, 0x560f, 0x2860f, 0x2d63f] {
+        let mut ext = WAVEFORMATEXTENSIBLE::default();
+        ext.Format.wFormatTag = 0xfffe;
+        ext.Format.nChannels = mask.count_ones() as u16;
+        ext.Format.cbSize = 22;
+        ext.dwChannelMask = mask;
+        let channels = mask.count_ones() as usize;
+        let positions = unsafe { wave_channel_mask(&ext.Format) };
+        assert_eq!(positions, Some(mask));
+        let gains = volume_tools_router::dialogue_channel_gains(channels, positions);
+        for (fmt, bytes) in [
+            (SampleFormat::Float32, 4),
+            (SampleFormat::Int16, 2),
+            (SampleFormat::Int24Packed, 3),
+            (SampleFormat::Int32, 4),
+        ] {
+            let mut buf = [u32::MAX; 24];
+            write_frames_to_buffer(buf.as_mut_ptr().cast(), 0, 2, channels, fmt, &gains, |i| {
+                if i == 0 { 0.5 } else { -0.5 }
+            });
+            let data = buf.map(u32::to_le_bytes);
+            for (i, sample) in data.as_flattened()[..2 * channels * bytes]
+                .chunks_exact(bytes)
+                .enumerate()
+            {
+                assert_eq!(sample.iter().any(|&b| b != 0), i % channels == 2);
+            }
+        }
     }
 }

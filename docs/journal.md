@@ -2,6 +2,18 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 24 Aralık 2026 · 1.3.11 dublaj, kanal maskeleri ve yerel modeller
+
+**Amaç** — Rapordaki dört öncelikli ses hatasını gidermek, yerel menülerde konuşulan dil ile hedef dili seçebilmek ve her hızlı listede on ayrı model paketi sunmak.
+
+**Değişiklikler** — `crates/volume-tools-router/src/{lib,live,spatial,diagnostics}.rs` ile `src/dubbing.rs` hoparlör sırasını ve merkez kanalını aynı maske kurallarıyla ele alıyor. Dört PCM biçiminde dublaj çıkışı ve çok kanallı SpeechMask için regresyon testleri eklendi. `src/main.rs`, `src/languages.rs` ve `src/dubbing/` altında 31 dil, seçim doğrulaması, sekiz yeni tanıyıcı ve sekiz Piper sesi bağlandı. Hızlı çeviri listesinde iki çok dilli model ve sekiz ayrı dil yönü için OPUS paketleri var. Eski seçimler All models altında korunuyor. Cargo ve işçi sürümleri, kilit dosyaları, build.rs, scripts, installer ve licenses güncellendi. README, rapor ve hata listesi [kullanım ve deney notlarıyla](dublaj-1.3.11.md) ilişkilendirildi.
+
+**Hazırlık ve sorunlar** — `git fetch origin` sonrasında taban 56bdfe5 idi. Rust MSVC araç zinciri ve rustfmt kullanıcı için kuruldu. `./.agents/qa.ps1 prepare` ve `./scripts/prepare-ort.ps1` çalıştırıldı. İlk servis derlemesinde dil sabitinin modül yolu düzeltildi. Eski sistem ONNX DLL'siyle yaşanan yükleme hatası için doğrulanan 1.32.0 çalışma zamanı uygulama ve test ikililerinin yanına alındı. İlk paketleme denemesinde alt kabukta çalışmayan özet denetimi certutil ile yenilendi. CMake üreticisi uyuşmayınca geliştirici kabuğunda Ninja ile tekrar denendi. Siwis deneyinde süre eşiği örnekleme hızı ve kanal sayısına göre hesaplandı.
+
+**Doğrulama** — `./.agents/qa.ps1 rust` ile 460 başarılı, 59 isteğe bağlı test atlandı, hata yok. `cargo test --locked --bin volume-tools` ile ayrıca window_fit 3/3, spatial_tests 2/2 geçti. Ayrı model önbelleğinde `exercise_offline_models`, `exercise_quick_speech_and_voices` ve `exercise_quick_translations` testleri tek iş parçacığında `--ignored` ile geçti. Sekiz yeni tanıyıcının her biri örnek anahtar kelimeyi buldu. On ses sinyal üretti ve on çeviri paketi sabit örneği işledi. Qwen3-ASR işçisi ayrıca doğrudan Vulkan GPU üzerinde 16 kHz İngilizce paket örneğine boş olmayan İngilizce yanıt verdi. Kişisel kayıt kullanılmadı.
+
+**Paketleme ve sıradaki iş** — `./.agents/qa.ps1 setup` ve yönlendirici DSP öz sınaması geçti. İki kurulum ile ana uygulama 1.3.11.0. Yerel SHA-256 özetleri standart paket için `FF37D6993213A22D2061413C20E5A816F997C820092569F9A7EB9616283EFCB3`, test paketi için `F940C4720DA303FA92938C19288A9A0F184C31648E767DE05E261499C3186A67`. Standart paket imzasız, yerel test imzası geçerli. Kurulum çalıştırılmadı. Sürücü ve önyükleme ayarlarına dokunulmadı. Gönderimden sonra uzak ağaç, Actions, sürüm etiketi ve dağıtım özeti denetlenecek. Fiziksel çok kanallı dinleme ve uçtan uca gecikme ölçümü açık.
+
 ## 23 Aralık 2026 · Dolby Atmos kapsamlı teknik raporu
 
 **Amaç** — Kullanıcının isteği üzerine güncel Volume Tools kodunu Dolby Atmos'ın bed, nesne, metadata, renderer ve codec zinciriyle sıfırdan karşılaştırmak. Kod hatalarını, doğrulanmış sınırları ve uygulanabilir geliştirme sırasını tek bir Markdown belgesinde toplamak.

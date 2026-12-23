@@ -2,7 +2,18 @@
 
 23 Aralık 2026 · [Yeniden incelenen kaynak](https://github.com/crzyprty/Volume-Tools/tree/v1.3.10) · [Güncel GitHub kayıtları](https://github.com/crzyprty/Volume-Tools/issues) · [Dolby Atmos karşılaştırması](dolby-atmos.md)
 
-## 1.3.10 yeniden inceleme · Açık kayıtlar
+## 1.3.11 düzeltmeleri
+
+| Kayıt | Kod ve test durumu |
+| --- | --- |
+| #10 | PCM dublajı maskenin belirttiği ön merkeze, merkez yoksa ön çifte gider. Dört örnek biçiminde kanal baytları sınandı. |
+| #11 | 5.1 ve 7.1 canlı DSP testinde merkez azalırken diğer kanallar korundu. 12 kanallı filtre ayrıca sentetik örnekle sınandı. |
+| #12 | Çekçe ve Fince eklendi. Test 27 OPUS yönünün kaynak ve hedef menüsünde bulunduğunu denetliyor. |
+| #13 | Save, Test ve canlı işleme ortak dil denetimi kullanıyor. Yerel panel, seçim uyuşmazlığını gösteriyor. |
+
+[Model seçimleri, sınırlamalar ve testler](dublaj-1.3.11.md). Bu kayıtlar yazılım düzeyindedir. Gerçek hoparlör doğrulaması, #1 ve #14 bekliyor. GitHub kayıtlarının durumu ayrıca izlenir.
+
+## 1.3.10 incelemesi sırasında açık olan kayıtlar
 
 **Öncelik sırası** — Önce çok kanallı dublaj çıkışı ve konuşma filtresi, sonra model ile dil denetimleri, ardından arayüz açıklamaları. Bu inceleme uygulamayı değiştirmedi. [#1](https://github.com/crzyprty/Volume-Tools/issues/1) ayrı izleniyor. Windows yine Kod 52, bir etkin stereo aygıt, 48 kHz ve 128 dinamik nesne yuvası bildirdi.
 

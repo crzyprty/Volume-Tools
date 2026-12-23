@@ -7,7 +7,7 @@ use whisper_rs::{
 
 pub(super) struct Recognizer {
     pub(super) choice: models::Asr,
-    state: WhisperState,
+    backend: Backend,
     qwen: Option<qwen::Worker>,
     next_gpu_check: Option<Instant>,
     gpu_start: Option<std::sync::mpsc::Receiver<Result<Option<qwen::Worker>, String>>>,
@@ -16,6 +16,10 @@ pub(super) struct Recognizer {
     active: Arc<AtomicBool>,
     options: FullParams<'static, 'static>,
     last_language: Option<&'static str>,
+}
+enum Backend {
+    Whisper(WhisperState),
+    Offline(sherpa_onnx::OfflineRecognizer),
 }
 struct Limit<'a> {
     active: &'a AtomicBool,
@@ -36,11 +40,19 @@ impl Recognizer {
         choice: models::Asr,
     ) -> Result<Self, String> {
         let (model, silero) = models::model_paths(choice)?;
-        let mut params = WhisperContextParameters::default();
-        params.use_gpu(gpu::available());
-        let ctx =
-            WhisperContext::new_with_params(&model, params).map_err(|e| format!("Whisper: {e}"))?;
-        let state = ctx.create_state().map_err(|e| e.to_string())?;
+        let (backend, cpu_name) = if let Some(pack) = choice.archive() {
+            (
+                Backend::Offline(offline::recognizer(choice, &model)?),
+                pack.label,
+            )
+        } else {
+            let mut params = WhisperContextParameters::default();
+            params.use_gpu(gpu::available());
+            let ctx = WhisperContext::new_with_params(&model, params)
+                .map_err(|e| format!("Whisper: {e}"))?;
+            let state = ctx.create_state().map_err(|e| e.to_string())?;
+            (Backend::Whisper(state), models::name(&model))
+        };
         let mut v = WhisperVadContextParams::new();
         v.set_n_threads(1);
         v.set_use_gpu(false);
@@ -63,7 +75,6 @@ impl Recognizer {
         options.set_no_timestamps(true);
         options.set_suppress_nst(true);
         options.set_temperature_inc(0.);
-        let cpu_name = models::name(&model);
         models::engine(cpu_name);
         let mut r = Self {
             choice,
@@ -71,7 +82,7 @@ impl Recognizer {
             gpu_start: None,
             next_gpu_check: choice.gpu().then(Instant::now),
             cpu_name,
-            state,
+            backend,
             vad,
             active,
             options,
@@ -165,6 +176,33 @@ impl Recognizer {
                 return Ok(None);
             }
         }
+        let state = match &mut self.backend {
+            Backend::Whisper(state) => state,
+            Backend::Offline(engine) => {
+                let source = selected.ok_or("Select the spoken language for this model.")?;
+                if !self
+                    .choice
+                    .archive()
+                    .is_some_and(|pack| pack.supports(source))
+                {
+                    return Err(format!("Unsupported spoken language: {source}"));
+                }
+                let stream = engine.create_stream();
+                stream.accept_waveform(16_000, audio);
+                engine.decode(&stream);
+                let result = stream.get_result().ok_or("Speech recognition failed")?;
+                let text = result.text.trim();
+                if noise(text) || !self.active.load(Ordering::Acquire) {
+                    return Ok(None);
+                }
+                let (gender, _) = detect_voice_pitch_gender(audio, 16000.);
+                return Ok(Some((
+                    text.to_owned(),
+                    source.to_owned(),
+                    matches!(gender, VoiceGender::Male),
+                )));
+            }
+        };
         let lang = selected
             .map(|tag| {
                 let code = tag.split('-').next().unwrap_or(tag);
@@ -213,11 +251,11 @@ impl Recognizer {
                 opts.set_audio_ctx(0);
                 utterance.resize(utterance.len() + 8000, 0.);
             }
-            self.state
+            state
                 .full(opts.clone(), &utterance)
                 .map_err(|e| format!("Speech recognition failed: {e}"))?;
             let mut bytes = Vec::new();
-            for seg in self.state.as_iter() {
+            for seg in state.as_iter() {
                 if seg.no_speech_probability() <= 0.62 {
                     bytes.extend_from_slice(seg.to_bytes().map_err(|e| e.to_string())?);
                 }
@@ -232,7 +270,7 @@ impl Recognizer {
             }
         }
         let text = text.trim();
-        let id = self.state.full_lang_id_from_state();
+        let id = state.full_lang_id_from_state();
         let source = selected
             .or_else(|| (id >= 0).then(|| whisper_rs::get_lang_str(id)).flatten())
             .ok_or("Select the spoken language")?;

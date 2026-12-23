@@ -192,7 +192,7 @@ pub fn check_application_capture(physical_output: bool, virtual_7_1: bool) -> Re
         SampleType::Float,
         SAMPLE_RATE as usize,
         if virtual_7_1 { 8 } else { CHANNELS as usize },
-        virtual_7_1.then_some(0x63F),
+        virtual_7_1.then_some(super::CHANNEL_MASK_7_1),
     );
     let client = if physical_output {
         let mut c = enumerator
@@ -337,13 +337,7 @@ fn set_default_render_endpoint(endpoint_id: &str) -> Result<(), String> {
 }
 
 fn channel_mask_for_channels(channels: usize) -> Option<u32> {
-    match channels {
-        1 => Some(0x4),   // mono center
-        2 => Some(0x3),   // FL, FR
-        8 => Some(0x63F), // KSAUDIO_SPEAKER_7POINT1_SURROUND
-        6 => Some(0x60F), // KSAUDIO_SPEAKER_5POINT1_SURROUND
-        _ => None,
-    }
+    super::canonical_channel_mask(channels)
 }
 
 const CANDIDATE_SAMPLE_RATES: [u32; 6] = [192_000, 176_400, 96_000, 88_200, 48_000, 44_100];
@@ -399,16 +393,30 @@ fn candidate_quality_rates(max_hw_rate: u32, phys_mix_rate: u32, virt_mix_rate: 
 
 // WAVEFORMATEXTENSIBLE uses ascending set-bit order. Eight channels can
 // mean either 7.1 or 5.1.2. Never infer heights from channel count alone.
-const TOP_FRONT: u32 = 0x5000;
-const TOP_BACK: u32 = 0x28000;
-const HEIGHT_714: u32 = 0x63f | TOP_FRONT | TOP_BACK;
+const TOP_FRONT: u32 = super::SPEAKER_TOP_FRONT_LEFT | super::SPEAKER_TOP_FRONT_RIGHT;
+const TOP_BACK: u32 = super::SPEAKER_TOP_BACK_LEFT | super::SPEAKER_TOP_BACK_RIGHT;
+const HEIGHT_714: u32 = super::CHANNEL_MASK_7_1_4;
 pub(super) fn render_layout(channels: usize, mask: u32) -> (usize, u32) {
-    match (channels, mask) {
-        (1, 0 | 4) => (1,4),
-        (6, 0x3f | 0x60f) | (8, 0x63f) | (12, HEIGHT_714) => (channels,mask),
-        (8, m) if matches!(m & 0xfff, 0x3f | 0x60f) &&
-            matches!(m & !0xfff, TOP_FRONT | TOP_BACK) => (8,m),
-        _ => (2,3),
+    use super::{CHANNEL_MASK_5_1, CHANNEL_MASK_5_1_REAR, CHANNEL_MASK_MONO, CHANNEL_MASK_STEREO};
+    if (channels == 1 || channels == 2) && mask == 0 {
+        return (
+            channels,
+            if channels == 1 {
+                CHANNEL_MASK_MONO
+            } else {
+                CHANNEL_MASK_STEREO
+            },
+        );
+    }
+    if super::canonical_channel_mask(channels) == Some(mask)
+        || (channels == 6 && mask == CHANNEL_MASK_5_1_REAR)
+        || (channels == 8
+            && matches!(mask & 0xfff, CHANNEL_MASK_5_1_REAR | CHANNEL_MASK_5_1)
+            && matches!(mask & !0xfff, TOP_FRONT | TOP_BACK))
+    {
+        (channels, mask)
+    } else {
+        (2, CHANNEL_MASK_STEREO)
     }
 }
 
@@ -2119,7 +2127,11 @@ fn run_live_route_until_switch(
             total_fade_frames,
             capture_channels,
             render_channels,
-            if render_channels == 2 { 3 } else { render_mask },
+            if render_channels == 2 {
+                super::CHANNEL_MASK_STEREO
+            } else {
+                render_mask
+            },
             crate::Listening::current(),
             &mut route_meter,
             settings,

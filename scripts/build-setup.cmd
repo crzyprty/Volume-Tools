@@ -33,6 +33,10 @@ set "_CL_=%VT_SAVED_CL%"
 cargo build --release --workspace --locked %STORE_FEATURES%
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 
+certutil -hashfile "target\release\sherpa-onnx-c-api.dll" SHA256 | findstr /I "300E0C88400903FC4CFC88BE88A8AE587A24CC658653E0E1FD1C2B8DBBC68557" >nul
+if errorlevel 1 exit /b 1
+rem Use the same verified runtime for the portable executable and Setup.
+copy /Y "target\inference\*.dll" "target\release\" >nul || exit /b 1
 echo [2/3] Testing Rust audio router DSP...
 target\release\volume-tools-router.exe --self-test
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%

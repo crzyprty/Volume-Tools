@@ -1,5 +1,5 @@
 #define AppName "Volume Tools"
-#define AppVersion "1.3.10"
+#define AppVersion "1.3.11"
 #define AppPublisher "All Tools"
 #define AppExeName "VolumeTools.exe"
 
@@ -44,7 +44,8 @@ Source: "..\licenses\*.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "..\target\release\volume-tools.exe"; DestDir: "{app}"; DestName: "{#AppExeName}"; Flags: ignoreversion restartreplace uninsrestartdelete
 
 Source: "..\target\release\volume-tools-asr.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
-Source: "..\target\inference\*.dll"; DestDir: "{app}\inference"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "..\target\release\sherpa-onnx-c-api.dll"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "..\target\inference\*.dll"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "..\target\inference\ONNXRuntime-*.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [InstallDelete]

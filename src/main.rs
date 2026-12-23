@@ -456,14 +456,38 @@ fn render_speech_models(ui: &mut egui::Ui, choices: &mut dubbing::models::Choice
                         ui.small(format!("Running   {active}"));
                     }
                 }
-                for &(key,name,details) in options {
-                    if !all && !picks.contains(&key) { continue; }
-                    let mut text=egui::text::LayoutJob::default();
-                    text.append(name,0.,egui::TextFormat{font_id:egui::FontId::proportional(11.5),
-                        color:if key==*value{GOLD_BRIGHT}else{egui::Color32::WHITE},..Default::default()});
-                    text.append(&format!("\n{details}"),0.,egui::TextFormat{font_id:egui::FontId::proportional(10.5),
-                        color:egui::Color32::from_gray(183),..Default::default()});
-                    if ui.selectable_label(key==*value,text).clicked(){*value=key;ui.close();}
+                let quick = picks
+                    .iter()
+                    .filter_map(|id| options.iter().find(|row| row.0 == *id));
+                let extra = options.iter().filter(|row| all && !picks.contains(&row.0));
+                for &(key, name, details) in quick.chain(extra) {
+                    let mut text = egui::text::LayoutJob::default();
+                    text.append(
+                        name,
+                        0.,
+                        egui::TextFormat {
+                            font_id: egui::FontId::proportional(11.5),
+                            color: if key == *value {
+                                GOLD_BRIGHT
+                            } else {
+                                egui::Color32::WHITE
+                            },
+                            ..Default::default()
+                        },
+                    );
+                    text.append(
+                        &format!("\n{details}"),
+                        0.,
+                        egui::TextFormat {
+                            font_id: egui::FontId::proportional(10.5),
+                            color: egui::Color32::from_gray(183),
+                            ..Default::default()
+                        },
+                    );
+                    if ui.selectable_label(key == *value, text).clicked() {
+                        *value = key;
+                        ui.close();
+                    }
                 }
             }).response.on_hover_text(format!("{}\n{}",title.1,title.2));
     }
@@ -475,35 +499,69 @@ fn render_speech_models(ui: &mut egui::Ui, choices: &mut dubbing::models::Choice
     pick(ui,"Speech",&mut choices.asr,Asr::MENU,Asr::PICKS,all);
     });
     ui.add_space(3.);
-    ui.columns(2,|cols|{
-    let ui=&mut cols[0];
-    pick(ui,"Translate",&mut choices.mt,Mt::MENU,Mt::PICKS,all);
-    let ui=&mut cols[1];
-    pick(ui,"Voice",&mut choices.voice,&[
-        (Voice::Windows,"Windows","Installed voices · No model download"),
-        (Voice::Supertonic,"Supertonic 3","401 MB · 31 languages incl. TR, RU, EN · OpenRAIL"),
-        (Voice::F1,"Supertonic 3 F1","Female voice 1 · Same 401 MB pack"),
-        (Voice::F2,"Supertonic 3 F2","Female voice 2 · Same 401 MB pack"),
-        (Voice::F3,"Supertonic 3 F3","Female voice 3 · Same 401 MB pack"),
-        (Voice::F4,"Supertonic 3 F4","Female voice 4 · Same 401 MB pack"),
-        (Voice::F5,"Supertonic 3 F5","Female voice 5 · Same 401 MB pack"),
-        (Voice::M1,"Supertonic 3 M1","Male voice 1 · Same 401 MB pack"),
-        (Voice::M2,"Supertonic 3 M2","Male voice 2 · Same 401 MB pack"),
-        (Voice::M3,"Supertonic 3 M3","Male voice 3 · Same 401 MB pack"),
-        (Voice::M4,"Supertonic 3 M4","Male voice 4 · Same 401 MB pack"),
-        (Voice::M5,"Supertonic 3 M5","Male voice 5 · Same 401 MB pack"),
-        (Voice::V2F1,"Supertonic 2 F1","267 MB · EN, KO, ES, PT, FR only"),
-        (Voice::V2F2,"Supertonic 2 F2","267 MB · EN, KO, ES, PT, FR only"),
-        (Voice::V2F3,"Supertonic 2 F3","267 MB · EN, KO, ES, PT, FR only"),
-        (Voice::V2F4,"Supertonic 2 F4","267 MB · EN, KO, ES, PT, FR only"),
-        (Voice::V2F5,"Supertonic 2 F5","267 MB · EN, KO, ES, PT, FR only"),
-        (Voice::V2M1,"Supertonic 2 M1","267 MB · EN, KO, ES, PT, FR only"),
-        (Voice::V2M2,"Supertonic 2 M2","267 MB · EN, KO, ES, PT, FR only"),
-        (Voice::V2M3,"Supertonic 2 M3","267 MB · EN, KO, ES, PT, FR only"),
-        (Voice::V2M4,"Supertonic 2 M4","267 MB · EN, KO, ES, PT, FR only"),
-        (Voice::V2M5,"Supertonic 2 M5","267 MB · EN, KO, ES, PT, FR only"),
-    ],Voice::PICKS,all);
+    ui.columns(2, |cols| {
+        let ui = &mut cols[0];
+        pick(ui, "Translate", &mut choices.mt, Mt::MENU, Mt::PICKS, all);
+        let ui = &mut cols[1];
+        pick(
+            ui,
+            "Voice",
+            &mut choices.voice,
+            Voice::MENU,
+            Voice::PICKS,
+            all,
+        );
     });
+}
+
+#[cfg(windows)]
+fn local_languages(ui: &mut egui::Ui, source: &mut String, target: &mut String) -> bool {
+    fn short(tag: &str) -> String {
+        match tag {
+            SOURCE_LANGUAGE_AUTO => "Auto".into(),
+            "en-GB" | "zh-TW" => tag.to_owned(),
+            _ => tag.split('-').next().unwrap_or(tag).to_uppercase(),
+        }
+    }
+    let mut changed = false;
+    ui.menu_button(format!("{} → {}", short(source), short(target)), |ui| {
+        ui.set_width(300.);
+        ui.columns(2, |cols| {
+            for (i, current) in [source, target].into_iter().enumerate() {
+                let ui = &mut cols[i];
+                ui.strong(if i == 0 { "Spoken" } else { "Dubbed" });
+                egui::ScrollArea::vertical()
+                    .id_salt(("dub-language", i))
+                    .max_height(248.)
+                    .show(ui, |ui| {
+                        let auto = (i == 0).then_some((
+                            SOURCE_LANGUAGE_AUTO,
+                            "Auto",
+                            "Detect or use the model source",
+                        ));
+                        for (tag, name, hint) in auto.into_iter().chain(TARGET_LANGUAGES) {
+                            if ui
+                                .selectable_label(current == tag, name)
+                                .on_hover_text(hint)
+                                .clicked()
+                                && current != tag
+                            {
+                                *current = tag.to_owned();
+                                if i == 0 {
+                                    save_source_language(tag);
+                                } else {
+                                    save_target_language(tag);
+                                }
+                                changed = true;
+                            }
+                        }
+                    });
+            }
+        });
+    })
+    .response
+    .on_hover_text("Spoken → Dubbed language · Changes apply immediately");
+    changed
 }
 
 #[cfg(windows)]
@@ -512,6 +570,8 @@ fn render_dubbing_settings_body(
     settings: &mut dubbing::TranslationSettings,
     model_list: &mut TranslationModelList,
     status: &mut Option<String>,
+    source: &mut String,
+    target: &mut String,
 ) {
     use dubbing::TranslationProvider as Provider;
 
@@ -551,31 +611,68 @@ fn render_dubbing_settings_body(
         if previous != settings.provider || before != settings.local { *status=None; }
         if previous != settings.provider {ui.ctx().request_repaint();return;}
         ui.add_space(5.);
-        ui.allocate_ui_with_layout(Vec2::new(ui.available_width(),24.),egui::Layout::right_to_left(egui::Align::Center),|ui|{
-            let save=egui::Button::new(RichText::new("Save").size(11.5).strong().color(Color32::from_rgb(24,20,8)))
-                .fill(GOLD).corner_radius(5.);
-            if ui.add_sized([86.,24.],save).clicked() {
-                *status=Some(match dubbing::save_translation_settings(settings){
-                    Ok(())=>"Saved".to_owned(),
-                    Err(error)=>error,
-                });
-            }
-            model_list.test_button(ui, settings, status);
-            ui.checkbox(&mut model_list.all_models, "All models")
-                .on_hover_text("Show the full library, including Auto, Windows and earlier selections.");
-            let progress=dubbing::models::status();
-            let busy=dubbing::models::busy();
-            if busy {ui.ctx().request_repaint_after(Duration::from_millis(250));}
-            let message=match status.as_deref() {
-                Some(error) if !error.is_empty() && error!="Saved"=>error,
-                _ if busy || progress.starts_with("Model check failed") || progress.contains("paused")=>&progress,
-                _=>status.as_deref().unwrap_or_default(),
-            };
-            if !message.is_empty(){
-                let color=if message=="Saved"{MUTED}else{GOLD_BRIGHT};
-                ui.add(egui::Label::new(RichText::new(message).size(11.).color(color)).truncate()).on_hover_text(message);
-            }
-        });
+        ui.allocate_ui_with_layout(
+            Vec2::new(ui.available_width(), 24.),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                let save = egui::Button::new(
+                    RichText::new("Save")
+                        .size(11.5)
+                        .strong()
+                        .color(Color32::from_rgb(24, 20, 8)),
+                )
+                .fill(GOLD)
+                .corner_radius(5.);
+                if ui.add_sized([86., 24.], save).clicked() {
+                    *status = Some(match dubbing::save_translation_settings(settings) {
+                        Ok(()) => "Saved".to_owned(),
+                        Err(error) => error,
+                    });
+                }
+                model_list.test_button(ui, settings, status);
+                ui.checkbox(&mut model_list.all_models, "All models")
+                    .on_hover_text(
+                        "Show the full library, including Auto, Windows and earlier selections.",
+                    );
+                if local_languages(ui, source, target) {
+                    model_list.test = None;
+                    *status = None;
+                }
+                let spoken = (source != SOURCE_LANGUAGE_AUTO).then_some(source.as_str());
+                let issue = settings.local.validate(spoken, target).err();
+                let progress = dubbing::models::status();
+                let busy = dubbing::models::busy();
+                if busy {
+                    ui.ctx().request_repaint_after(Duration::from_millis(250));
+                }
+                let message = match issue.as_deref().or(status.as_deref()) {
+                    Some(error) if !error.is_empty() && error != "Saved" => error,
+                    _ if busy
+                        || progress.starts_with("Model check failed")
+                        || progress.contains("paused") =>
+                    {
+                        &progress
+                    }
+                    _ => status.as_deref().unwrap_or_default(),
+                };
+                if !message.is_empty() {
+                    let color = if message == "Saved" {
+                        MUTED
+                    } else {
+                        GOLD_BRIGHT
+                    };
+                    let short = if issue.is_some() {
+                        "Check languages"
+                    } else {
+                        message
+                    };
+                    ui.add(
+                        egui::Label::new(RichText::new(short).size(11.).color(color)).truncate(),
+                    )
+                    .on_hover_text(message);
+                }
+            },
+        );
         return;
     }
     ui.vertical_centered(|ui|provider_picker(ui));
@@ -1554,10 +1651,23 @@ impl TranslationModelList {
             }
         }
         let local = settings.provider == dubbing::TranslationProvider::Local;
-        let hint = if local { "Translate a fixed sample with the selected local model. Save first to download it." }
-            else { "Sends a fixed English sample to the selected provider for Turkish translation. API charges may apply." };
-        if ui.add_enabled(self.test.is_none(), egui::Button::new(if self.test.is_some() {"Testing…"} else {"Test"}))
-            .on_hover_text(hint).clicked() {
+        let hint = if local {
+            "Translate a fixed sample with the selected local model. Save first to download it."
+        } else {
+            "Sends a fixed sample for the selected languages to this provider. API charges may apply."
+        };
+        if ui
+            .add_enabled(
+                self.test.is_none(),
+                egui::Button::new(if self.test.is_some() {
+                    "Testing…"
+                } else {
+                    "Test"
+                }),
+            )
+            .on_hover_text(hint)
+            .clicked()
+        {
             let (tx, rx) = mpsc::channel();
             let config = settings.clone();
             let ctx = ui.ctx().clone();
@@ -3528,7 +3638,10 @@ impl VolumeToolsApp {
                                         if current_source != self.source_language {
                                             self.source_language = current_source;
                                             #[cfg(windows)]
-                                            save_source_language(&self.source_language);
+                                            {
+                                                save_source_language(&self.source_language);
+                                                self.reset_translation_test();
+                                            }
                                         }
 
                                         ui.add_space(gap_y);
@@ -3576,7 +3689,10 @@ impl VolumeToolsApp {
                                         if current_lang != self.target_language {
                                             self.target_language = current_lang;
                                             #[cfg(windows)]
-                                            save_target_language(&self.target_language);
+                                            {
+                                                save_target_language(&self.target_language);
+                                                self.reset_translation_test();
+                                            }
                                         }
 
                                         ui.add_space(gap_y);
@@ -4184,12 +4300,28 @@ impl VolumeToolsApp {
     }
 
     #[cfg(windows)]
+    fn reset_translation_test(&mut self) {
+        self.translation_model_list.test = None;
+        self.translator_settings_status = None;
+        let cfg = dubbing::get_translation_settings();
+        if cfg.provider == dubbing::TranslationProvider::Local {
+            let source = (self.source_language != SOURCE_LANGUAGE_AUTO)
+                .then_some(self.source_language.as_str());
+            if let Err(error) = cfg.local.validate(source, &self.target_language) {
+                self.translator_settings_status = Some(error);
+            }
+        }
+    }
+
+    #[cfg(windows)]
     fn render_dubbing_settings(&mut self, ui: &mut egui::Ui) {
         render_dubbing_settings_body(
             ui,
             &mut self.translation_settings,
             &mut self.translation_model_list,
             &mut self.translator_settings_status,
+            &mut self.source_language,
+            &mut self.target_language,
         );
     }
 
@@ -9654,8 +9786,19 @@ mod tests {
                     let top = ui.cursor().top();
                     // Account for "Display & Dubbing BETA" header + Display 3-column combos + separator (~72 px)
                     ui.add_space(72.0);
-                    render_dubbing_settings_body(ui, &mut settings, &mut model_list, &mut status);
-                    assert!(ui.min_rect().width() <= inner_width+1., "{provider:?} width overflow {:?}",ui.min_rect());
+                    render_dubbing_settings_body(
+                        ui,
+                        &mut settings,
+                        &mut model_list,
+                        &mut status,
+                        &mut "auto".to_owned(),
+                        &mut "tr-TR".to_owned(),
+                    );
+                    assert!(
+                        ui.min_rect().width() <= inner_width + 1.,
+                        "{provider:?} width overflow {:?}",
+                        ui.min_rect()
+                    );
                     used_height = ui.cursor().top() - top;
                 });
             });

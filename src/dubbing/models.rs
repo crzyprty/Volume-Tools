@@ -88,6 +88,8 @@ include!("model_assets.rs");
 const HY_DIR: &str = "hy-mt3-int4";
 const VOICE_DIR: &str = "supertonic-3";
 
+include!("archive.rs");
+include!("offline_catalog.rs");
 include!("whisper_catalog.rs");
 include!("local_catalog.rs");
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -115,23 +117,176 @@ pub enum Voice {
     V2M3,
     V2M4,
     V2M5,
+    Dfki,
+    Fahrettin,
+    Fettah,
+    Lessac,
+    Thorsten,
+    Siwis,
+    Davefx,
+    Irina,
 }
 impl Asr {
     pub const PICKS: [Self; 10] = [
-        Self::TinyQ5, Self::TinyQ8, Self::Tiny, Self::BaseQ5, Self::BaseQ8,
-        Self::Base, Self::Small, Self::SmallQ8, Self::SmallFull, Self::Turbo,
+        Self::Small,
+        Self::Qwen,
+        Self::Omni,
+        Self::Sense,
+        Self::Moonshine,
+        Self::Parakeet,
+        Self::FastConformer,
+        Self::Zipformer,
+        Self::Dolphin,
+        Self::Citrinet,
     ];
 }
 impl Mt {
     pub const PICKS: [Self; 10] = [
-        Self::M2M, Self::Hy, Self::OpusTrEn, Self::OpusEnDe, Self::OpusDeEn,
-        Self::OpusEnEs, Self::OpusEsEn, Self::OpusEnFr, Self::OpusFrEn, Self::OpusEnIt,
+        Self::M2M,
+        Self::Hy,
+        Self::OpusTrEn,
+        Self::OpusEnDe,
+        Self::OpusEnCs,
+        Self::OpusEnEs,
+        Self::OpusEnFi,
+        Self::OpusEnFr,
+        Self::OpusEnRu,
+        Self::OpusEnIt,
     ];
 }
 impl Voice {
+    pub const MENU: &'static [(Self, &'static str, &'static str)] = &[
+        (Self::Dfki, DFKI.label, DFKI.details),
+        (Self::Fahrettin, FAHRETTIN.label, FAHRETTIN.details),
+        (Self::Fettah, FETTAH.label, FETTAH.details),
+        (Self::Lessac, LESSAC.label, LESSAC.details),
+        (Self::Thorsten, THORSTEN.label, THORSTEN.details),
+        (Self::Siwis, SIWIS.label, SIWIS.details),
+        (Self::Davefx, DAVEFX.label, DAVEFX.details),
+        (Self::Irina, IRINA.label, IRINA.details),
+        (
+            Self::Windows,
+            "Windows",
+            "Installed voices · No model download",
+        ),
+        (
+            Self::Supertonic,
+            "Supertonic 3",
+            "401 MB · 31 languages incl. TR, RU, EN · OpenRAIL",
+        ),
+        (
+            Self::F1,
+            "Supertonic 3 F1",
+            "Female voice 1 · Same 401 MB pack",
+        ),
+        (
+            Self::F2,
+            "Supertonic 3 F2",
+            "Female voice 2 · Same 401 MB pack",
+        ),
+        (
+            Self::F3,
+            "Supertonic 3 F3",
+            "Female voice 3 · Same 401 MB pack",
+        ),
+        (
+            Self::F4,
+            "Supertonic 3 F4",
+            "Female voice 4 · Same 401 MB pack",
+        ),
+        (
+            Self::F5,
+            "Supertonic 3 F5",
+            "Female voice 5 · Same 401 MB pack",
+        ),
+        (
+            Self::M1,
+            "Supertonic 3 M1",
+            "Male voice 1 · Same 401 MB pack",
+        ),
+        (
+            Self::M2,
+            "Supertonic 3 M2",
+            "Male voice 2 · Same 401 MB pack",
+        ),
+        (
+            Self::M3,
+            "Supertonic 3 M3",
+            "Male voice 3 · Same 401 MB pack",
+        ),
+        (
+            Self::M4,
+            "Supertonic 3 M4",
+            "Male voice 4 · Same 401 MB pack",
+        ),
+        (
+            Self::M5,
+            "Supertonic 3 M5",
+            "Male voice 5 · Same 401 MB pack",
+        ),
+        (
+            Self::V2F1,
+            "Supertonic 2 F1",
+            "267 MB · EN, KO, ES, PT, FR only",
+        ),
+        (
+            Self::V2F2,
+            "Supertonic 2 F2",
+            "267 MB · EN, KO, ES, PT, FR only",
+        ),
+        (
+            Self::V2F3,
+            "Supertonic 2 F3",
+            "267 MB · EN, KO, ES, PT, FR only",
+        ),
+        (
+            Self::V2F4,
+            "Supertonic 2 F4",
+            "267 MB · EN, KO, ES, PT, FR only",
+        ),
+        (
+            Self::V2F5,
+            "Supertonic 2 F5",
+            "267 MB · EN, KO, ES, PT, FR only",
+        ),
+        (
+            Self::V2M1,
+            "Supertonic 2 M1",
+            "267 MB · EN, KO, ES, PT, FR only",
+        ),
+        (
+            Self::V2M2,
+            "Supertonic 2 M2",
+            "267 MB · EN, KO, ES, PT, FR only",
+        ),
+        (
+            Self::V2M3,
+            "Supertonic 2 M3",
+            "267 MB · EN, KO, ES, PT, FR only",
+        ),
+        (
+            Self::V2M4,
+            "Supertonic 2 M4",
+            "267 MB · EN, KO, ES, PT, FR only",
+        ),
+        (
+            Self::V2M5,
+            "Supertonic 2 M5",
+            "267 MB · EN, KO, ES, PT, FR only",
+        ),
+    ];
+
     pub const PICKS: [Self; 10] = [
-        Self::F1, Self::F2, Self::F3, Self::F4, Self::F5,
-        Self::M1, Self::M2, Self::M3, Self::M4, Self::M5,
+        Self::Supertonic,
+        Self::V2F1,
+        Self::Dfki,
+        Self::Fahrettin,
+        Self::Fettah,
+        Self::Lessac,
+        Self::Thorsten,
+        Self::Siwis,
+        Self::Davefx,
+        Self::Irina,
     ];
 
     pub(super) fn v2(self) -> bool {
@@ -140,7 +295,15 @@ impl Voice {
 
     pub(super) fn style(self, male: bool) -> Option<usize> {
         match self {
-            Self::Windows => None,
+            Self::Windows
+            | Self::Dfki
+            | Self::Fahrettin
+            | Self::Fettah
+            | Self::Lessac
+            | Self::Thorsten
+            | Self::Siwis
+            | Self::Davefx
+            | Self::Irina => None,
             Self::Supertonic => Some(if male { 5 } else { 0 }),
             Self::F1 => Some(0),
             Self::F2 => Some(1),
@@ -174,18 +337,66 @@ pub struct Choices {
 }
 
 impl Choices {
-    pub(super) fn validate(self, source: Option<&str>, target: &str) -> Result<(), String> {
-        let lang = |tag: &str| match tag.split('-').next().unwrap_or_default() {
-            "cmn" | "yue" => "zh".to_owned(),
-            code => code.to_ascii_lowercase(),
-        };
+    pub(super) fn fixed_source(self) -> Option<&'static str> {
+        self.mt
+            .pair()
+            .map(|p| p.source)
+            .or_else(|| self.asr.english_only().then_some("en"))
+    }
+
+    pub(crate) fn validate(self, source: Option<&str>, target: &str) -> Result<(), String> {
+        if !crate::languages::TARGET_LANGUAGES
+            .iter()
+            .any(|(code, _, _)| *code == target)
+        {
+            return Err("Choose a supported target language.".into());
+        }
+        if let Some(src) = source
+            && !crate::languages::TARGET_LANGUAGES
+                .iter()
+                .any(|(tag, _, _)| {
+                    *tag == src
+                        || language_code(tag) == src
+                        || super::source_lang_short(tag).as_deref() == Some(src)
+                })
+        {
+            return Err("Choose a supported spoken language.".into());
+        }
         let pair = self.mt.pair();
         if let Some(p) = pair
-            && (lang(target) != p.target || source.is_some_and(|s| lang(s) != p.source)) {
-            return Err(format!("Set source to Auto or {} and target to {} for this OPUS model.", p.source, p.target));
+            && (language_code(target) != p.target
+                || source.is_some_and(|s| language_code(s) != p.source))
+        {
+            return Err(format!(
+                "Set source to Auto or {} and target to {} for this OPUS model.",
+                p.source, p.target
+            ));
         }
-        if self.asr.english_only() && source.or_else(|| pair.map(|p| p.source)).is_some_and(|s| lang(s) != "en") {
+        if self.asr.english_only()
+            && source
+                .or_else(|| pair.map(|p| p.source))
+                .is_some_and(|s| language_code(s) != "en")
+        {
             return Err("Choose a multilingual Speech model for this source.".into());
+        }
+        if let Some(pack) = self.asr.archive() {
+            let src = source
+                .or_else(|| self.fixed_source())
+                .ok_or("Select the spoken language for this Speech model.")?;
+            if !pack.supports(src) {
+                return Err(format!(
+                    "{} does not support {src}. Choose another Speech model.",
+                    pack.label
+                ));
+            }
+        }
+        if let Some(pack) = self.voice.archive()
+            && !pack.supports(target)
+        {
+            return Err(format!(
+                "{} requires {} output.",
+                pack.label, pack.languages
+            ));
         }
         if let Some(i) = self.voice.style(false) && !super::voice_model::supports(target, i) {
             return Err(format!("Selected voice does not support {target}. Choose another voice."));
@@ -205,6 +416,13 @@ impl Choices {
             .map_err(|e| format!("Model selection: {e}"))
     }
 }
+
+pub(super) fn language_code(tag: &str) -> String {
+    match tag.split('-').next().unwrap_or_default() {
+        "cmn" | "yue" => "zh".to_owned(),
+        code => code.to_ascii_lowercase(),
+    }
+}
 fn selected() -> Option<Choices> {
     let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
         .open_subkey(r"Software\Volume Tools")
@@ -215,7 +433,7 @@ fn selected() -> Option<Choices> {
         .then(|| Choices::read(&key))
 }
 pub(super) fn preferred_source() -> Option<String> {
-    Some(selected()?.mt.pair()?.source.to_owned())
+    selected()?.fixed_source().map(str::to_owned)
 }
 pub(super) fn vad_path() -> Result<PathBuf,String> { install_vad(&cache_dir()?) }
 pub(super) fn chosen_asr() -> Asr {
@@ -227,9 +445,9 @@ impl Asr {
     }
     fn existing(self, dirs: &[PathBuf], startup: bool) -> Option<PathBuf> {
         if self == Self::Qwen || (self == Self::Auto && (startup || self.gpu())) {
-            cached(dirs, self.whisper())
+            cached(dirs, self.whisper()?)
         } else {
-            find_existing(dirs, self.whisper())
+            find_existing(dirs, self.whisper()?)
         }
     }
 }
@@ -269,7 +487,9 @@ fn sync_pack(name: &str, files: &[Model]) -> Result<(), String> {
 fn sync_selected(c: Choices) -> Result<(), String> {
     let (name, files) = c.mt.pack();
     sync_pack(name, files)?;
-    if c.voice.v2() {
+    if let Some(pack) = c.voice.archive() {
+        pack.install()?;
+    } else if c.voice.v2() {
         sync_pack("supertonic-2", SUPER2)?;
     } else if c.voice != Voice::Windows {
         sync_pack(VOICE_DIR, &SUPER)?;
@@ -479,6 +699,9 @@ fn folders(cache: &Path) -> Vec<PathBuf> {
     dirs
 }
 fn label(model: &Model) -> &'static str {
+    if model.name.ends_with(".tar.bz2") {
+        return model.name.trim_end_matches(".tar.bz2");
+    }
     if model.url.contains("/opus-mt-") {
         return "OPUS";
     }
@@ -546,7 +769,10 @@ pub fn qwen_dir() -> Option<PathBuf> {
 pub(super) fn model_paths(choice: Asr) -> Result<(PathBuf, PathBuf), String> {
     let cache = cache_dir()?;
     let dirs = folders(&cache);
-    let target = choice.whisper();
+    if let Some(pack) = choice.archive() {
+        return Ok((pack.ready()?, install_vad(&cache)?));
+    }
+    let target = choice.whisper().ok_or("Unknown speech model")?;
     let current = choice.existing(&dirs, true);
     let vad = Some(install_vad(&cache)?);
     if let (Some(m), Some(v)) = (&current, &vad) {
@@ -586,11 +812,13 @@ pub fn sync_all() -> Result<(PathBuf, PathBuf), String> {
     let choice = choices.unwrap_or_default().asr;
     let cache = cache_dir()?;
     let vad = install_vad(&cache)?;
-    let model = {
+    let model = if let Some(pack) = choice.archive() {
+        pack.install()?
+    } else {
         let _lock = lock(&cache)?;
         ensure_cached(
             &cache,
-            choice.whisper(),
+            choice.whisper().ok_or("Unknown speech model")?,
             choice.existing(&folders(&cache), false),
         )?
     };
@@ -811,12 +1039,41 @@ mod tests {
     #[test]
     fn quick_picks_are_distinct_engines_and_voices() {
         use std::collections::HashSet;
-        assert_eq!(Asr::PICKS.map(|a| a.whisper().sha256).into_iter().collect::<HashSet<_>>().len(), 10);
-        assert_eq!(Mt::PICKS.map(|m| m.pack().0).into_iter().collect::<HashSet<_>>().len(), 10);
-        assert_eq!(Voice::PICKS.map(|v| v.style(false).unwrap()), std::array::from_fn(|i| i));
-        for voice in Voice::PICKS {
-            assert_eq!(voice.style(false), voice.style(true));
+        fn check<T: Copy + PartialEq>(items: [T; 10], menu: &[(T, &str, &str)]) {
+            let mut names = HashSet::new();
+            for item in items {
+                let row = menu.iter().find(|r| r.0 == item).unwrap();
+                assert!(names.insert(row.1));
+            }
         }
+        check(Asr::PICKS, Asr::MENU);
+        check(Mt::PICKS, Mt::MENU);
+        check(Voice::PICKS, Voice::MENU);
+        assert_eq!(
+            Asr::PICKS
+                .iter()
+                .filter(|a| a.archive().is_none() && **a != Asr::Qwen)
+                .count(),
+            1
+        );
+        assert_eq!(
+            Mt::PICKS
+                .map(|m| m.pack().0)
+                .into_iter()
+                .collect::<HashSet<_>>()
+                .len(),
+            10
+        );
+        let packs = Asr::PICKS
+            .into_iter()
+            .filter_map(Asr::archive)
+            .chain(Voice::PICKS.into_iter().filter_map(Voice::archive));
+        let mut hashes = HashSet::new();
+        for p in packs {
+            assert!(hashes.insert(p.download.sha256));
+            assert!(p.download.url.ends_with(p.download.name));
+        }
+        assert_eq!(hashes.len(), 16);
     }
 
     #[test]
@@ -824,7 +1081,9 @@ mod tests {
     fn prepare_quick_picks() {
         let mut failures = Vec::new();
         for choice in Asr::PICKS {
-            if let Err(e) = model_paths(choice) {
+            if let Some(pack) = choice.archive() {
+                pack.install().unwrap();
+            } else if let Err(e) = model_paths(choice) {
                 failures.push(format!("{choice:?} {e}"));
             } else { eprintln!("Prepared {choice:?}"); }
         }
@@ -835,6 +1094,11 @@ mod tests {
             } else { eprintln!("Prepared {model:?}"); }
         }
         sync_pack(VOICE_DIR, &SUPER).unwrap();
+        sync_pack("supertonic-2", SUPER2).unwrap();
+        sync_pack(QDIR, &QWEN).unwrap();
+        for pack in Voice::PICKS.into_iter().filter_map(Voice::archive) {
+            pack.install().unwrap();
+        }
         assert!(failures.is_empty(), "{failures:?}");
     }
 
@@ -842,7 +1106,7 @@ mod tests {
     fn every_whisper_file_has_a_unique_download_and_label() {
         let mut names = std::collections::HashSet::new();
         for &(choice, label, _) in &Asr::MENU[2..] {
-            let m = choice.whisper();
+            let Some(m) = choice.whisper() else { continue };
             assert!(names.insert(m.name));
             assert_eq!(name(Path::new(m.name)), label);
             assert!(m.url.ends_with(m.name) && m.sha256.len() == 64 && m.bytes > 10000000);

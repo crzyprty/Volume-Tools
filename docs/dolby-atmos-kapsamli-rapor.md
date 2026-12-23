@@ -1,5 +1,7 @@
 # Volume Tools ve Dolby Atmos kapsamlı teknik rapor
 
+> **24 Aralık 2026 güncellemesi** — Aşağıdaki bulgular 1.3.10 sürümünü anlatır. 1.3.11 için çok kanallı dublaj, SpeechMask, kanal maskesi ve model uyumluluğundaki değişiklikler [test notlarında](dublaj-1.3.11.md) yer alıyor. Fiziksel hoparlör ölçümü ve sürücü imzası açık kalıyor.
+
 **İnceleme tarihi** 23 Aralık 2026
 **Kod tabanı** `main` dalı, `9537b5a`
 **Son uygulama commit'i** `2a4c8ac`, sürüm `1.3.10`

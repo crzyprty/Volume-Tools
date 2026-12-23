@@ -191,6 +191,17 @@ fn recognize(
     let mut previous = None;
     while let Some(job) = receive(&rx, active) {
         if previous != Some(job.route.revision) {
+            let settings = get_translation_settings();
+            if settings.provider == TranslationProvider::Local
+                && let Err(e) = resolve_local_languages(
+                    &settings,
+                    job.route.source.as_deref(),
+                    &job.route.locale,
+                )
+            {
+                write_status("Language error", "", "", "", Some(&e));
+                continue;
+            }
             if models::chosen_asr() != recognizer.choice {
                 match Recognizer::open(active.clone()) {
                     Ok(next) => recognizer = next,
@@ -248,8 +259,13 @@ fn translate_lines(rx: Receiver<Job<Line>>, tx: SyncSender<Job<Translation>>, ac
         let line = &job.data;
         let gender = if line.male { "Male" } else { "Female" };
         write_status("Translating...", &line.heard, gender, "", None);
-        let result =
-            translate::translate_text(&line.heard, Some(&line.source), &job.route.target, &cfg);
+        let result = if cfg.provider == TranslationProvider::Local {
+            resolve_local_languages(&cfg, Some(&line.source), &job.route.locale).and_then(
+                |(src, dst)| translate::translate_text(&line.heard, Some(&src), &dst, &cfg),
+            )
+        } else {
+            translate::translate_text(&line.heard, Some(&line.source), &job.route.target, &cfg)
+        };
         if !job.current() || !active.load(Ordering::Acquire) {
             continue;
         }
@@ -296,7 +312,16 @@ fn synthesize(
     } else {
         speed.clamp(50, 200)
     };
-    let (pcm, rate, channels) = if let Some(index) = local.and_then(|v| v.style(male)) {
+    if local.is_none_or(|voice| voice.archive().is_none()) {
+        offline::release();
+    }
+    let (pcm, rate, channels) = if let Some(voice) = local.filter(|v| v.archive().is_some()) {
+        voice_model::release();
+        if cancelled() {
+            return Err("Stopped".into());
+        }
+        offline::render(voice, locale, text, rate)?
+    } else if let Some(index) = local.and_then(|v| v.style(male)) {
         if !voice_model::supports(locale, index) {
             return Err(format!("Selected voice does not support {locale}. Choose another voice."));
         }
@@ -338,7 +363,7 @@ fn voices(rx: Receiver<Job<Translation>>, tx: SyncSender<Job<Audio>>, active: &A
     let cfg = get_translation_settings();
     if active.load(Ordering::Acquire)
         && cfg.provider == TranslationProvider::Local
-        && cfg.local.voice != models::Voice::Windows
+        && cfg.local.voice.style(false).is_some()
     {
         voice_model::warm_up(cfg.local.voice.v2());
     }
@@ -533,21 +558,120 @@ mod tests {
         }
     }
     #[test]
+    #[ignore = "Requires verified sherpa-onnx packs, uses only generated speech"]
+    fn exercise_offline_models() {
+        let mut pcm = Vec::new();
+        let mut russian = Vec::new();
+        let mut fingerprints = std::collections::HashSet::new();
+        for id in models::Voice::PICKS {
+            let Some(pack) = id.archive() else { continue };
+            let code = pack.languages;
+            let audio = synthesize(
+                translation_sample(code).unwrap(),
+                code,
+                false,
+                100,
+                Some(id),
+                || false,
+            )
+            .unwrap();
+            assert!(
+                audio.pcm.len() > 4000 && audio.pcm.iter().any(|s| s.abs() > 0.01),
+                "{id:?}"
+            );
+            let bytes: Vec<u8> = audio.pcm.iter().flat_map(|x| x.to_le_bytes()).collect();
+            assert!(
+                fingerprints.insert(
+                    ring::digest::digest(&ring::digest::SHA256, &bytes)
+                        .as_ref()
+                        .to_vec()
+                )
+            );
+            if code == "ru" {
+                Converter::new(audio.rate).push(&audio.pcm, &mut russian);
+            }
+            if code == "en" {
+                Converter::new(audio.rate).push(&audio.pcm, &mut pcm);
+            }
+            eprintln!("Synthesized {id:?}");
+        }
+        assert_eq!(fingerprints.len(), 8);
+        offline::release();
+        assert!(!pcm.is_empty());
+        for id in models::Asr::PICKS
+            .into_iter()
+            .filter(|id| id.archive().is_some())
+        {
+            eprintln!("Opening {id:?}");
+            let mut engine = Recognizer::open_choice(Arc::new(AtomicBool::new(true)), id).unwrap();
+            let (audio, code) = if id == models::Asr::Dolphin {
+                (&russian, "ru")
+            } else {
+                (&pcm, "en")
+            };
+            let (s, lang, _) = engine
+                .read(audio, Some(code))
+                .unwrap()
+                .expect("No transcription");
+            assert_eq!(lang, code);
+            assert!(!s.is_empty());
+            eprintln!(
+                "{id:?} recognized keyword: {}",
+                s.to_lowercase().contains(if code == "ru" {
+                    "вокзал"
+                } else {
+                    "station"
+                })
+            );
+        }
+    }
+
+    #[test]
     #[ignore = "Run prepare_quick_picks first. Uses only generated speech and local models."]
     fn exercise_quick_speech_and_voices() {
         let mut pcm = Vec::new();
         for voice in models::Voice::PICKS {
-            let audio = synthesize("Where is the train station?", "en-US", false, 100, Some(voice), || false).unwrap();
-            assert!(audio.pcm.len() > 16000 && audio.pcm.iter().all(|s| s.is_finite()));
+            let locale = voice.archive().map_or("en", |pack| pack.languages);
+            let audio = synthesize(
+                translation_sample(locale).unwrap(),
+                locale,
+                false,
+                100,
+                Some(voice),
+                || false,
+            )
+            .unwrap();
+            // Preserve the original 16,000 samples at 44.1 kHz duration check
+            // across Piper voices that synthesize at a lower sample rate.
+            let frames = audio.pcm.len() / audio.channels;
+            assert!(frames * 44_100 > 16_000 * audio.rate as usize,
+                "{voice:?} produced {frames} frames at {} Hz", audio.rate);
+            assert!(audio.pcm.iter().all(|s| s.is_finite()));
+            assert!(audio.pcm.iter().any(|s| s.abs() > 0.01));
             if pcm.is_empty() {
                 Converter::new(audio.rate).push(&audio.pcm, &mut pcm);
             }
-            eprintln!("Synthesized {voice:?}");
+            eprintln!("Synthesized {voice:?} at {} Hz, {frames} frames", audio.rate);
         }
         voice_model::release();
         let mut failures = Vec::new();
         for id in models::Asr::PICKS {
             let mut engine = Recognizer::open_choice(Arc::new(AtomicBool::new(true)), id).unwrap();
+            if id == models::Asr::Dolphin {
+                let audio = synthesize(
+                    translation_sample("ru").unwrap(),
+                    "ru-RU",
+                    false,
+                    100,
+                    Some(models::Voice::Irina),
+                    || false,
+                )
+                .unwrap();
+                let mut ru = Vec::new();
+                Converter::new(audio.rate).push(&audio.pcm, &mut ru);
+                assert!(engine.read(&ru, Some("ru")).unwrap().is_some());
+                continue;
+            }
             let result = engine.read(&pcm, Some("en")).unwrap();
             if result.is_some_and(|(s, lang, _)| lang == "en" && s.to_lowercase().contains("station")) {
                 eprintln!("Recognized {id:?}");

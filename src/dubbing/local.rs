@@ -75,8 +75,7 @@ pub(super) fn session(path: &Path) -> Result<Session> {
         .get_or_init(|| {
             let dll = std::env::current_exe()
                 .map_err(|e| e.to_string())?
-                .with_file_name("inference")
-                .join("onnxruntime.dll");
+                .with_file_name("onnxruntime.dll");
             #[cfg(any(test, debug_assertions))]
             let dll = if dll.is_file() {
                 dll

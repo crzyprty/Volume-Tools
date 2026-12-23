@@ -31,3 +31,11 @@ Bu tabloyu `.agents/qa.ps1` günceller. `+local` işareti henüz commit edilmemi
 | 2026-12-23 09:59:57Z | 9537b5a8ebee | powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\prepare-vad.ps1 | 0 | 1 |
 | 2026-12-23 09:59:58Z | 9537b5a8ebee | cargo test --workspace --locked --no-fail-fast | 0 | 14 |
 | 2026-12-23 18:45:18Z | 9537b5a8ebee+local | cargo test --workspace --locked --no-fail-fast | 1 | 1 |
+| 2026-12-23 19:33:08Z | 56bdfe548808+local | powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\prepare-vad.ps1 | 0 | 1 |
+| 2026-12-23 19:33:10Z | 56bdfe548808+local | cargo test --workspace --locked --no-fail-fast | 0 | 211 |
+| 2026-12-23 19:49:24Z | 56bdfe548808+local | cargo test --workspace --locked --no-fail-fast | 101 | 126 |
+| 2026-12-23 19:51:26Z | 56bdfe548808+local | cargo test --workspace --locked --no-fail-fast | 0 | 62 |
+| 2026-12-23 19:51:35Z | 56bdfe548808+local | cmd.exe /d /c scripts\build-setup.cmd | 1 | 503 |
+| 2026-12-23 23:19:48Z | 56bdfe548808+local | cargo test --workspace --locked --no-fail-fast | 0 | 216 |
+| 2026-12-23 23:18:26Z | 56bdfe548808+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 377 |
+| 2026-12-23 23:25:41Z | 56bdfe548808+local | cargo test --workspace --locked --no-fail-fast | 0 | 67 |

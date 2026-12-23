@@ -3,26 +3,35 @@
 macro_rules! whisper_catalog {
     ($( $id:ident, $file:literal, $size:literal, $sha:literal, $label:literal, $detail:literal; )+) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-        pub enum Asr { #[default] Auto, Qwen, $( $id, )+ }
+        pub enum Asr { #[default] Auto, Qwen, Omni, Sense, Moonshine, Parakeet, FastConformer, Zipformer, Dolphin, Citrinet, $( $id, )+ }
 
         impl Asr {
             pub const MENU: &'static [(Self,&'static str,&'static str)] = &[
                 (Self::Auto,"Auto","Hardware-based selection"),
                 (Self::Qwen,"Qwen3-ASR 0.6B","1.88 GB · GPU · Whisper backup"),
+                (Self::Omni, OMNI.label, OMNI.details),
+                (Self::Sense, SENSE.label, SENSE.details),
+                (Self::Moonshine, MOONSHINE.label, MOONSHINE.details),
+                (Self::Parakeet, PARAKEET.label, PARAKEET.details),
+                (Self::FastConformer, FASTCONFORMER.label, FASTCONFORMER.details),
+                (Self::Zipformer, ZIPFORMER.label, ZIPFORMER.details),
+                (Self::Dolphin, DOLPHIN.label, DOLPHIN.details),
+                (Self::Citrinet, CITRINET.label, CITRINET.details),
                 $( (Self::$id,concat!("Whisper ",$label),$detail), )+
             ];
-            fn whisper(self) -> &'static Model {
-                match self {
+            fn whisper(self) -> Option<&'static Model> {
+                Some(match self {
                     Self::Auto => preferred(),
                     Self::Qwen => &SMALL_Q5,
                     $( Self::$id => &Model {
                         name:$file,bytes:$size,sha256:$sha,
                         url:concat!("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/",$file),
                     }, )+
-                }
+                    _ => return None,
+                })
             }
             pub(super) fn english_only(self) -> bool {
-                !matches!(self,Self::Auto|Self::Qwen) && self.whisper().name.contains(".en")
+                self.archive().map_or_else(|| !matches!(self,Self::Auto|Self::Qwen) && self.whisper().is_some_and(|m| m.name.contains(".en")), |p| p.languages=="en")
             }
         }
         fn whisper_label(file:&str) -> Option<&'static str> {

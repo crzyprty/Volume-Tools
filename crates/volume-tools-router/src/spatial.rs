@@ -71,10 +71,11 @@ pub fn probe() -> Result<String, String> {
     let (n, layout) = super::live::render_layout(channels, mask);
     let bed = match (n, layout) {
         (12, _) => "7.1.4",
-        (8, 0x63f) => "7.1",
+        (8, crate::CHANNEL_MASK_7_1) => "7.1",
         (8, _) => "5.1.2",
         (6, _) => "5.1",
         (1, _) => "mono",
+        _ if channels > 2 || (mask != 0 && mask != layout) => "stereo (unsupported layout)",
         _ => "stereo",
     };
     let spatial = match client(&id) {

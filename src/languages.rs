@@ -1,7 +1,7 @@
 //! Language table shared by the UI (target/source menus) and the dubbing engine.
 
 /// (registry code, menu label, hover description)
-pub const TARGET_LANGUAGES: [(&str, &str, &str); 29] = [
+pub const TARGET_LANGUAGES: [(&str, &str, &str); 31] = [
     ("en-US", "English", "English • United States"),
     ("tr-TR", "Turkish", "Turkish • Turkey"),
     ("en-GB", "English (UK)", "English • United Kingdom"),
@@ -39,6 +39,8 @@ pub const TARGET_LANGUAGES: [(&str, &str, &str); 29] = [
     ("sv-SE", "Swedish", "Swedish • Sweden"),
     ("uk-UA", "Ukrainian", "Ukrainian • Ukraine"),
     ("el-GR", "Greek", "Greek • Greece"),
+    ("cs-CZ", "Czech", "Czech • Czechia"),
+    ("fi-FI", "Finnish", "Finnish • Finland"),
 ];
 
 /// Registry value for the spoken source language. `"auto"` (or missing/unknown) = auto-detect.

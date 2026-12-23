@@ -34,3 +34,17 @@ from https://huggingface.co/Xenova. Model cards and terms are published at
 https://huggingface.co/Helsinki-NLP/opus-mt-SOURCE-TARGET (language codes).
 Supertonic 2 is available from https://huggingface.co/Supertone/supertonic-2
 under OpenRAIL-M. Its license is downloaded with the model files.
+
+Local speech runtime
+The Windows x64 application includes sherpa-onnx 1.13.8 (Apache-2.0).
+Source, native builds and component references
+https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.13.8
+https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8/cmake
+See Sherpa-ONNX.txt for the Apache license. This build includes eSpeak NG
+phonemization support. See https://github.com/espeak-ng/espeak-ng and
+https://github.com/rhasspy/piper-phonemize for component sources.
+Downloaded voices and recognition models have individual terms.
+The application retains their packaged documentation in the model cache.
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models
