@@ -2,6 +2,14 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 23 Aralık 2026 · Soundbar karşılaştırması ve sürücü paketinin tekrar kontrolü
+
+Kullanıcının ilettiği [soundbar videosunun](https://www.youtube.com/watch?v=R3-1oXkitWk) Türkçe otomatik altyazısı, oynatıcı bilgileri ve `yt-dlp --skip-download --list-formats` sonuçları incelendi. Doğrudan web önizlemesi videoyu açamadı. YouTube üzerinden erişilen biçimlerde kanal sayısı bildirilen Türkçe AAC ve Opus seçenekleri stereo. Kanal sayısı belirsiz HLS seçenekleri ve farklı oynatıcılar hakkında varsayım yapılmadı. Video ve altyazı depoya eklenmedi. [Karşılaştırmaya](dolby-atmos.md) Dolby ve YouTube kaynaklarıyla iletim, kayıplı ve kayıpsız ses, fiziksel yükseklik ve diyalog deneyi eklendi. Gerçek soundbar ve kulaklık dinlemesi bekliyor.
+
+`git archive` ile [ddfabad](https://github.com/crzyprty/Volume-Tools/commit/ddfabad65a975a340a42dd223f35913a269b4cb4) kaynağından ayrı klasörde WDK adayı tekrar üretildi. Inf2Cat sıfır hata ve uyarı verdi. CAB açıldığında dört dosyanın özetleri doğrulandı. Sürüm denetimi imzasız, eksik ve INF içeriği değiştirilmiş deneme paketlerinin üçünü de reddetti. [#2–#9](https://github.com/crzyprty/Volume-Tools/issues?q=is%3Aissue+is%3Aclosed) kapandı. [#1](https://github.com/crzyprty/Volume-Tools/issues/1) kalan imza ve donanım doğrulamasıyla güncellendi.
+
+**Yayın doğrulaması** — [Windows QA ve yayın çalışması](https://github.com/crzyprty/Volume-Tools/actions/runs/51230063201) iki işte de başarılı oldu. [v1.3.9](https://github.com/crzyprty/Volume-Tools/releases/tag/v1.3.9) etiketi `ddfabad65a975a340a42dd223f35913a269b4cb4` kaynağını gösteriyor. GitHub’dan indirilen 18.380.264 baytlık yükleyicinin dosya sürümü 1.3.9.0. SHA-256 `F8F9E47206329FE2388D62B63C9B0782CC89676BA55680E0E49BD0968B02C9B1` hem GitHub API hem de [SHA256SUMS.txt](https://github.com/crzyprty/Volume-Tools/releases/download/v1.3.9/SHA256SUMS.txt) ile eşleşti. Yükleyici imzasız. İmzasız sürücü adayı dağıtılmadı. Video değerlendirmesi ve bu kayıt yalnızca belgeleri değiştiriyor.
+
 ## 23 Aralık 2026 · 1.3.9 ses düzeltmeleri ve 2.0.1.0 sürücü adayı
 
 **Kapsam** — `git fetch origin`, `git status -sb`, `git log -5` ve dal karşılaştırmasıyla `787b091` tabanı doğrulandı. [Önceki Windows denetimi](https://github.com/crzyprty/Volume-Tools/actions/runs/51138549369) başarılıydı. [Hatalar](hatalar.md) ve [Atmos karşılaştırması](dolby-atmos.md) ilk ölçümleri koruyarak güncellendi. Tahta MCP aramasında projeye ait bir imza yöntemi bulunmadı.

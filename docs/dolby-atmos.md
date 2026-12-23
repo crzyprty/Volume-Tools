@@ -2,7 +2,7 @@
 
 **23 Aralık 2026 · Windows x64 · 1.3.8 karşılaştırması ve 1.3.9 düzeltmeleri**
 
-**1.3.9 güncellemesi.** Merkez kanalı panı, hoparlörlerde yükseklik ve yüksek hızlarda kulaklar arası süre düzeltildi. [11 sinyal deneyi](hatalar.md) geçti. [Yeni sürücü](../driver/README.md) derleniyor, ancak Microsoft imzası ve gerçek oynatma doğrulaması bekleniyor. Bu değişiklikler Dolby Atmos akışı çözme veya oyunun bağımsız ses nesnelerine erişim sağlamıyor. Aşağıdaki tablo ve ilk ölçümler 1.3.8'i belgeliyor.
+**1.3.9 güncellemesi.** Merkez kanalı panı, hoparlörlerde yükseklik ve yüksek hızlarda kulaklar arası süre düzeltildi. [11 sinyal deneyi](hatalar.md) geçti. [Yeni sürücü](../driver/README.md) derleniyor, ancak Microsoft imzası ve gerçek oynatma doğrulaması bekleniyor. Bu değişiklikler Dolby Atmos akışı çözme veya oyunun bağımsız ses nesnelerine erişim sağlamıyor. Özellikler tablosu ve ilk ölçümler 1.3.8 sürümünü belgeliyor.
 
 İncelenen [kaynak ağacı](https://github.com/crzyprty/Volume-Tools/tree/4d875cd70629c304756bf27750b3082f2b45a125) ile [v1.3.8](https://github.com/crzyprty/Volume-Tools/releases/tag/v1.3.8) arasındaki değişiklikler belgeler ve bakım araçlarıyla sınırlı. [Hata listesi ve deneyler](hatalar.md) ayrı izleniyor.
 
@@ -11,6 +11,25 @@
 - **Atmos destekli oyun veya film** için Windows'ta Dolby Atmos daha uygun. İçeriğin sağladığı bağımsız ses konumlarını ve yükseklik bilgisini desteklenen çıkışa taşıyabiliyor. Volume Tools'un mevcut Windows yolu kanal olarak karıştırılmış sesi alıyor. [Microsoft Spatial Sound](https://learn.microsoft.com/en-us/windows/win32/CoreAudio/spatial-sound) ve [Dolby'nin oyun geliştiricisi kılavuzu](https://professional.dolby.com/gaming/gaming-getting-started/dolby-atmos-for-developers/) bu ayrımı açıklıyor.
 - **Stereo müziği elle biçimlendirmek, sahne üzerinde frekans gruplarını taşımak, EQ ve dublajı birlikte kullanmak** için Volume Tools daha fazla doğrudan kontrol sunuyor. Bunun sistem sesinde duyulması için çalışan Volume Tools sanal çıkışı gerekiyor. [Kurulum bu sürücüyü sağlamıyor](https://github.com/crzyprty/Volume-Tools/issues/1). Canlı dublaj, desteklenen Windows sistemlerinde ayrı bir yakalama yolunu kullanabiliyor.
 - **Aynı stereo kayıtta doğallık, adım yönü veya gecikme** bakımından kazanan belirlenmedi. Volume Tools üzerinde kod ve sayısal sinyal incelemesi yapıldı. Dolby tarafında üretici ve Windows belgeleri incelendi. Karşılıklı donanım ölçümü ya da kör dinleme yapılmadı.
+
+## Soundbar gerçekten Atmos alıyor mu?
+
+[Teknolojinin Şifresi’nin videosundaki](https://www.youtube.com/watch?v=R3-1oXkitWk) soruyu yanıtlamak için üç ayrı bilgiyi kontrol edin. İçerik hangi ses verisini taşıyor? Oynatıcı ve Windows ne gönderiyor? Soundbar hangi giriş biçimini aldığını bildiriyor?
+
+| Videodaki bölüm | Kontrol ve sonuç |
+| --- | --- |
+| [00:00 · YouTube testi](https://www.youtube.com/watch?v=R3-1oXkitWk&t=0s) | 23 Aralık 2026’da bu bağlantının web oynatıcısında bildirilen AAC ve Opus ses biçimlerinin tamamı iki kanallıydı. Bu sorgu TV uygulamasını veya diğer videoları kapsamaz. [YouTube](https://support.google.com/youtube/answer/11904456?hl=tr) uygun video ve cihazlarda 5.1 de sunuyor. 5.1 göstergesi tek başına Atmos kanıtı sağlamaz. |
+| [01:28 · Kanal ve nesne](https://www.youtube.com/watch?v=R3-1oXkitWk&t=88s) | Atmos, sabit kanal gruplarıyla konum verisi taşıyan nesneleri birleştirebilir. Bir filmdeki helikopteri Volume Tools haritasında elle hareket ettirmek için o helikopterin bağımsız sesi gerekir. Karışmış kayıtta aynı frekanslardaki başka sesler de hareket edebilir. |
+| [04:20 · Disk ve çevrimiçi yayın](https://www.youtube.com/watch?v=R3-1oXkitWk&t=260s) | Dolby Digital Plus üzerinden kayıplı, TrueHD üzerinden kayıpsız Atmos taşınabilir. Her iki durumda da nesne ve konum bilgisi bulunabilir. Tek başına codec adı, seçilen parçanın Atmos içerdiğini göstermez. [Dolby ev sineması teknik belgesi](https://professional.dolby.com/siteassets/tv/home/dolby-atmos/dolby-atmos-for-home-theater.pdf#page=4) |
+| [05:22 · Yükseklik etkisi](https://www.youtube.com/watch?v=R3-1oXkitWk&t=322s) | Tavana gömülü hoparlörü zorunlu saymak fazla kesin. Bazı cihazlar sesi tavandan yansıtır, bazıları yükseklik algısını filtreyle oluşturur. Bu cihazlar da Atmos verisini çözebilir. Yönün ne kadar iyi algılandığı odanın ve donanımın ayrıca sınanmasını gerektirir. [Dolby soundbar teknik belgesi](https://professional.dolby.com/siteassets/tv/home/dolby-atmos/dolby-atmos-for-sound-bar-applications.pdf#page=6) |
+| [06:24 · Diyalog anlaşılır mı?](https://www.youtube.com/watch?v=R3-1oXkitWk&t=384s) | Aynı sahnede konuşma düzeyini eşitleyin. Merkez kanalı bulunan çok kanallı kaydı, stereo karışımı ve diyalog ayarını ayrı deneyin. Anlaşılan sözcük oranını ölçün. 1.3.9 merkez panı testi sinyal yönlenmesini doğrular. Konuşmanın daha anlaşılır olduğunu henüz ölçmedik. |
+
+### Evde iki ayrı kontrol
+
+1. **Atmos iletimini sınamak için** Atmos ses parçası doğrulanmış bir film veya oyun seçin. Oynatıcıyı desteklenen HDMI yoluyla ses sistemine bağlayın. Volume Tools işlemesini kapatın. [Soundbar’ın giriş biçimini](https://www.dolby.com/about/support/guide/speaker-setup-guides/soundbar-setup-guide/) ekranından, ışığından veya üretici uygulamasından kontrol edin. Cihazın ses efekti menüsü ile aldığı sinyal bilgisini karıştırmayın. Girişte Atmos görünmesi hâlinde bile kaynak içeriğin seçili ses parçasını ayrıca kontrol edin.
+2. **Volume Tools etkisini sınamak için** aynı stereo bölümü, aynı aygıtta ve eşit ses düzeyinde dinleyin. Diğer uzamsal işlemeyi kapatın. Önce Amp panelinden rotanın çalıştığını doğrulayın. Ardından ana 3D anahtarını açıp kapatın. [Yönlendiricideki](https://github.com/crzyprty/Volume-Tools/blob/ddfabad65a975a340a42dd223f35913a269b4cb4/crates/volume-tools-router/src/live.rs#L398-L432) kanal sayıları, Windows'un uygulamayla anlaştığı PCM biçimini gösterir. Örneğin sekiz giriş kanalı, oynatılan kayıtta sekiz bağımsız ses bulunduğunu veya kaydın Atmos olduğunu kanıtlamaz.
+
+**Ölçüm sınırı.** Kanal sayısı bildirilen Türkçe AAC ve Opus seçenekleri iki kanallıydı. Kanal sayısını belirtmeyen HLS seçenekleri için çıkarım yapılmadı. Bu makinede ikinci kontrol bekliyor. [Kod 52](https://github.com/crzyprty/Volume-Tools/issues/1) yüzünden çalışan sanal çıkış yok. Video için oynatıcı biçimleri ve Türkçe otomatik altyazı incelendi. Fiziksel bir soundbar’dan ölçüm alınmadı.
 
 ## Özellikler ve sınırlar
 
