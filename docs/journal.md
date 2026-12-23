@@ -2,6 +2,14 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 24 Aralık 2026 · 1.3.11 yayın doğrulaması ve temiz arşiv deneyi
+
+**Yayın** — `git push origin main` ve `git fetch origin` sonrasında 5b38cef için yerel ve uzak ağaçlar eşleşti. [Windows QA and release](https://github.com/crzyprty/Volume-Tools/actions/runs/51463444871) başarıyla tamamlandı. [v1.3.11](https://github.com/crzyprty/Volume-Tools/releases/tag/v1.3.11) etiketi aynı commit'e çözüldü. `curl.exe` ile indirilen 19.657.529 baytlık kurulumun dosya sürümü 1.3.11.0, Authenticode durumu imzasız. `Get-FileHash` ile hesaplanan `88D813AE46A72248062DF1F997AC3386E3C4366E30DFFDEE89C453674B35F58B` değeri SHA256SUMS.txt ve GitHub varlık özetiyle eşleşti.
+
+**Ek test** — Teste özel yeni klasöre 16 doğrulanmış arşiv yerleştirildi. Yavaş ilerleyen ilk hata ayıklama koşusu durduruldu. Kesilen derleme yeniden başlatıldı. `cargo test --config profile.dev.package.libbz2-rs-sys.opt-level=3` ile `prepare_quick_picks` 16 arşivi açıp doğruladı. Değişen test klasöründe Windows eski sistem ONNX sürümünü yükledi ve ilk çıkarım denemesi çöktü. Cargo'nun `--no-run --message-format=json` çıktısıyla bulunan test ikilisinin yanına 1.32.0 ve sherpa DLL dosyaları kondu. Testler Cargo üzerinden yeniden çalıştırıldığında `exercise_offline_models` ve iki `exercise_quick` testi geçti. Yeniden üretilen Piper örneğinde sekiz metin döndü. Yedisi anahtar kelimeyi içerdi, SenseVoice bu kez kaçırdı.
+
+**Kayıt** — `docs/dublaj-1.3.11.md` ve bu günlük güncellendi. Sıradaki ölçümler sabit ses kayıtlarıyla dil başına tanıma başarısı, fiziksel kanal çıkışları ve gecikme.
+
 ## 24 Aralık 2026 · 1.3.11 dublaj, kanal maskeleri ve yerel modeller
 
 **Amaç** — Rapordaki dört öncelikli ses hatasını gidermek, yerel menülerde konuşulan dil ile hedef dili seçebilmek ve her hızlı listede on ayrı model paketi sunmak.

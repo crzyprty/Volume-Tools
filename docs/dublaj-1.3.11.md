@@ -46,10 +46,25 @@ Yeni modeller [sherpa-onnx tanıma](https://github.com/k2-fsa/sherpa-onnx/releas
 
 Geliştirici PowerShell oturumunda README derleme önkoşullarını hazırlayın. Standart testler için `./.agents/qa.ps1 rust` çalıştırın. Aşağıdaki isteğe bağlı deneyler eksik modelleri indirmek için birkaç GB ağ ve disk kullanabilir. Testler yalnızca sabit metinler ve üretilmiş ses kullanır.
 
+Cargo test ikilisini derleme ayarlarına göre ayrı bir klasöre koyabilir. Windows bu klasörde ONNX Runtime bulamazsa sistemdeki eski bir DLL'yi yükleyebilir. Aşağıdaki PowerShell 7 komutları test ikilisinin yolunu Cargo'dan alır ve kurulumda kullanılan DLL'leri yanına kopyalar. Arşivlerin açılmasını hızlandırmak için yalnızca bzip2 bağımlılığında optimizasyon açılır.
+
 ```powershell
-cargo test --locked --bin volume-tools prepare_quick_picks -- --ignored --test-threads=1
-cargo test --locked --bin volume-tools exercise_offline_models -- --ignored --nocapture --test-threads=1
-cargo test --locked --bin volume-tools exercise_quick -- --ignored --nocapture --test-threads=1
+$ErrorActionPreference = 'Stop'
+./scripts/prepare-ort.ps1
+$config = 'profile.dev.package.libbz2-rs-sys.opt-level=3'
+$artifacts = cargo test --config $config --locked --bin volume-tools --no-run --message-format=json | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Test derlenemedi' }
+$exe = ($artifacts | Where-Object { $_.target.name -eq 'volume-tools' -and $_.executable -and $_.profile.test }).executable
+if (!$exe) { throw 'Test ikilisi bulunamadı' }
+$dir = Split-Path -Parent $exe
+Copy-Item target/inference/*.dll -Destination $dir -Force
+Copy-Item target/debug/sherpa-onnx-c-api.dll -Destination $dir -Force
+foreach ($test in 'prepare_quick_picks', 'exercise_offline_models', 'exercise_quick') {
+    cargo test --config $config --locked --bin volume-tools $test -- --ignored --nocapture --test-threads=1
+    if ($LASTEXITCODE) { throw "$test başarısız" }
+}
 ```
 
-Piper testinde sekiz sinyalin boş olmadığı ve örnek özetlerinin farklı olduğu doğrulanır. Yeni tanıyıcılarda Dolphin için Rusça, diğerlerinde İngilizce örnek verilir. Anahtar kelime gözlemi tek cümleyle sınırlıdır. Fiziksel 5.1.2 ve 7.1.4 dinlemesi, uçtan uca gecikme, GPU yedeğinin devreye girdiği süre ve sürücü imzası bu deneyin dışında kalır.
+Piper testinde sekiz sinyalin boş olmadığı ve örnek özetlerinin farklı olduğu doğrulanır. Yeni tanıyıcılarda Dolphin için Rusça, diğerlerinde İngilizce örnek verilir. `exercise_offline_models` her tanıyıcıdan boş olmayan metin ve doğru dil kodu bekler. Anahtar kelime eşleşmesi ayrıca kaydedilir. İlk koşuda sekiz tanıyıcı da kelimeyi buldu. Yeniden üretilen örnekte SenseVoice kelimeyi kaçırdı, diğer yedisi buldu. Bu gözlem genel doğruluk ölçümü olarak kullanılamaz.
+
+Fiziksel 5.1.2 ve 7.1.4 dinlemesi, uçtan uca gecikme, GPU yedeğinin devreye girdiği süre ve sürücü imzası bu deneyin dışında kalır.
