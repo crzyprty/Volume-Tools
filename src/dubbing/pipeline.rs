@@ -296,10 +296,10 @@ fn synthesize(
     } else {
         speed.clamp(50, 200)
     };
-    let (pcm, rate, channels) = if let Some(index) = local
-        .and_then(|v| v.style(male))
-        .filter(|&i| voice_model::supports(locale, i))
-    {
+    let (pcm, rate, channels) = if let Some(index) = local.and_then(|v| v.style(male)) {
+        if !voice_model::supports(locale, index) {
+            return Err(format!("Selected voice does not support {locale}. Choose another voice."));
+        }
         (
             voice_model::render(text, locale, index, rate, &cancelled)?,
             44100,
@@ -532,6 +532,30 @@ mod tests {
             assert!(output.pcm.len() > 22050 && text.to_lowercase().contains("tren"));
         }
     }
+    #[test]
+    #[ignore = "Run prepare_quick_picks first. Uses only generated speech and local models."]
+    fn exercise_quick_speech_and_voices() {
+        let mut pcm = Vec::new();
+        for voice in models::Voice::PICKS {
+            let audio = synthesize("Where is the train station?", "en-US", false, 100, Some(voice), || false).unwrap();
+            assert!(audio.pcm.len() > 16000 && audio.pcm.iter().all(|s| s.is_finite()));
+            if pcm.is_empty() {
+                Converter::new(audio.rate).push(&audio.pcm, &mut pcm);
+            }
+            eprintln!("Synthesized {voice:?}");
+        }
+        voice_model::release();
+        let mut failures = Vec::new();
+        for id in models::Asr::PICKS {
+            let mut engine = Recognizer::open_choice(Arc::new(AtomicBool::new(true)), id).unwrap();
+            let result = engine.read(&pcm, Some("en")).unwrap();
+            if result.is_some_and(|(s, lang, _)| lang == "en" && s.to_lowercase().contains("station")) {
+                eprintln!("Recognized {id:?}");
+            } else { failures.push(id); }
+        }
+        assert!(failures.is_empty(), "{failures:?}");
+    }
+
     #[test]
     fn auto_only_accelerates_when_behind() {
         assert_eq!(live_speed(0, Duration::from_millis(500)), 100);

@@ -336,7 +336,7 @@ pub fn get_translation_settings() -> TranslationSettings {
     }
 }
 
-pub fn save_translation_settings(settings: &TranslationSettings) -> Result<(), String> {
+fn validate_provider(settings: &TranslationSettings) -> Result<(), String> {
     match settings.provider {
         TranslationProvider::AiStudio => {
             require_service_key(&settings.gemini_api_key, settings.provider)?;
@@ -366,6 +366,38 @@ pub fn save_translation_settings(settings: &TranslationSettings) -> Result<(), S
             require_service_key(&settings.google_cloud_key, settings.provider)?;
         }
         TranslationProvider::Auto | TranslationProvider::Local => {}
+    }
+    Ok(())
+}
+
+/// Only public, built-in examples are sent. No live audio or transcript is read.
+pub fn test_translation(settings: &TranslationSettings) -> Result<String, String> {
+    validate_provider(settings)?;
+    let pair = (settings.provider == TranslationProvider::Local)
+        .then(|| settings.local.mt.pair()).flatten();
+    let (src, dst) = pair.map_or(("en", "tr"), |p| (p.source, p.target));
+    let sample = match src {
+        "ar" => "أين محطة القطار؟", "cs" => "Kde je vlakové nádraží?",
+        "de" => "Wo ist der Bahnhof?", "es" => "¿Dónde está la estación de tren?",
+        "fi" => "Missä rautatieasema on?", "fr" => "Où est la gare ?",
+        "it" => "Dov'è la stazione?", "ja" => "駅はどこですか？",
+        "nl" => "Waar is het treinstation?", "pl" => "Gdzie jest dworzec kolejowy?",
+        "ru" => "Где вокзал?", "sv" => "Var ligger tågstationen?",
+        "tr" => "Tren istasyonu nerede?", "uk" => "Де залізнична станція?",
+        "zh" => "火车站在哪里？", "en" => "Where is the train station?",
+        _ => return Err("No sample for this language".into()),
+    };
+    let output = translate::translate_text(sample, Some(src), dst, settings)?;
+    if output.trim().eq_ignore_ascii_case(sample) {
+        return Err("Untranslated sample".into());
+    }
+    Ok(format!("{} · {src} → {dst} · {}", settings.provider.label(), output.chars().take(100).collect::<String>()))
+}
+
+pub fn save_translation_settings(settings: &TranslationSettings) -> Result<(), String> {
+    validate_provider(settings)?;
+    if settings.provider == TranslationProvider::Local {
+        settings.local.validate(get_source_lang().as_deref(), &target_locale())?;
     }
     let user = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
     let (key, _) = user
@@ -482,6 +514,10 @@ pub fn get_dubbing_output_device() -> Option<String> {
 }
 
 fn http_agent() -> &'static ureq::Agent {
+    #[cfg(test)]
+    if let Some(agent) = tests::provider_fixture() {
+        return agent;
+    }
     HTTP_AGENT.get_or_init(|| {
         ureq::AgentBuilder::new()
             .redirects(0)
@@ -1745,6 +1781,12 @@ fn play_pcm_wasapi_cancellable(
 
             let output_id = crate::audio::read_endpoint_id(&device)?;
             let output_id = volume_tools_router::dubbing_capture_endpoint_id(&output_id)?;
+            if volume_tools_router::Listening::current().spatial_voice {
+                let _duck = ducking::Guard::begin(&enumerator, effective_mask_percent(get_mask_percent()));
+                if volume_tools_router::spatial::play_voice(&output_id, &enveloped, sample_rate, channels, &cancelled)? {
+                    return Ok(());
+                }
+            }
             let output_wide: Vec<u16> = output_id.encode_utf16().chain([0]).collect();
             let device = enumerator
                 .GetDevice(windows::core::PCWSTR(output_wide.as_ptr()))

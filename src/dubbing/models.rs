@@ -116,7 +116,24 @@ pub enum Voice {
     V2M4,
     V2M5,
 }
+impl Asr {
+    pub const PICKS: [Self; 10] = [
+        Self::TinyQ5, Self::TinyQ8, Self::Tiny, Self::BaseQ5, Self::BaseQ8,
+        Self::Base, Self::Small, Self::SmallQ8, Self::SmallFull, Self::Turbo,
+    ];
+}
+impl Mt {
+    pub const PICKS: [Self; 10] = [
+        Self::M2M, Self::Hy, Self::OpusTrEn, Self::OpusEnDe, Self::OpusDeEn,
+        Self::OpusEnEs, Self::OpusEsEn, Self::OpusEnFr, Self::OpusFrEn, Self::OpusEnIt,
+    ];
+}
 impl Voice {
+    pub const PICKS: [Self; 10] = [
+        Self::F1, Self::F2, Self::F3, Self::F4, Self::F5,
+        Self::M1, Self::M2, Self::M3, Self::M4, Self::M5,
+    ];
+
     pub(super) fn v2(self) -> bool {
         self.style(false).is_some_and(|v| v >= 10)
     }
@@ -157,6 +174,25 @@ pub struct Choices {
 }
 
 impl Choices {
+    pub(super) fn validate(self, source: Option<&str>, target: &str) -> Result<(), String> {
+        let lang = |tag: &str| match tag.split('-').next().unwrap_or_default() {
+            "cmn" | "yue" => "zh".to_owned(),
+            code => code.to_ascii_lowercase(),
+        };
+        let pair = self.mt.pair();
+        if let Some(p) = pair
+            && (lang(target) != p.target || source.is_some_and(|s| lang(s) != p.source)) {
+            return Err(format!("Set source to Auto or {} and target to {} for this OPUS model.", p.source, p.target));
+        }
+        if self.asr.english_only() && source.or_else(|| pair.map(|p| p.source)).is_some_and(|s| lang(s) != "en") {
+            return Err("Choose a multilingual Speech model for this source.".into());
+        }
+        if let Some(i) = self.voice.style(false) && !super::voice_model::supports(target, i) {
+            return Err(format!("Selected voice does not support {target}. Choose another voice."));
+        }
+        Ok(())
+    }
+
     pub fn read(key: &winreg::RegKey) -> Self {
         key.get_value::<String, _>("LocalModelsV1")
             .ok()
@@ -771,6 +807,36 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_picks_are_distinct_engines_and_voices() {
+        use std::collections::HashSet;
+        assert_eq!(Asr::PICKS.map(|a| a.whisper().sha256).into_iter().collect::<HashSet<_>>().len(), 10);
+        assert_eq!(Mt::PICKS.map(|m| m.pack().0).into_iter().collect::<HashSet<_>>().len(), 10);
+        assert_eq!(Voice::PICKS.map(|v| v.style(false).unwrap()), std::array::from_fn(|i| i));
+        for voice in Voice::PICKS {
+            assert_eq!(voice.style(false), voice.style(true));
+        }
+    }
+
+    #[test]
+    #[ignore = "Downloads missing quick picks into the verified model cache"]
+    fn prepare_quick_picks() {
+        let mut failures = Vec::new();
+        for choice in Asr::PICKS {
+            if let Err(e) = model_paths(choice) {
+                failures.push(format!("{choice:?} {e}"));
+            } else { eprintln!("Prepared {choice:?}"); }
+        }
+        for model in Mt::PICKS {
+            let (dir, files) = model.pack();
+            if let Err(e) = sync_pack(dir, files) {
+                failures.push(format!("{model:?} {e}"));
+            } else { eprintln!("Prepared {model:?}"); }
+        }
+        sync_pack(VOICE_DIR, &SUPER).unwrap();
+        assert!(failures.is_empty(), "{failures:?}");
+    }
 
     #[test]
     fn every_whisper_file_has_a_unique_download_and_label() {

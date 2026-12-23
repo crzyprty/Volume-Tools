@@ -116,7 +116,7 @@ pub(super) const FIR: [[f32; 2]; 12] = [
 pub(crate) struct RouteMeter {
     generation: u64,
     gain: u16,
-    history: [[f32; 12]; 8],
+    history: [[f32; 12]; 12],
     source_energy: [f64; 8],
     pending: MeterReading,
     sender: Option<HeapProd<MeterReading>>,
@@ -227,11 +227,11 @@ impl RouteMeter {
 
 /// Offline verification with the same four-phase meter as the device route.
 pub fn measure_peak(data: &[f32], channels: usize) -> MeterReading {
-    assert!((1..=8).contains(&channels));
+    assert!((1..=12).contains(&channels));
     let mut meter = RouteMeter::default();
     let mut r = meter.inspect(data, channels);
     // Flush the FIR, including any peak at the end of the last packet.
-    let tail = meter.inspect(&[0.; 96], channels);
+    let tail = meter.inspect(&[0.; 144][..channels*12], channels);
     r.true_peak = r.true_peak.max(tail.true_peak);
     r
 }

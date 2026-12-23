@@ -12,6 +12,12 @@ System-wide boost, spatial processing and EQ need a functioning Volume Tools vir
 
 Live dubbing can capture other applications independently via Windows process loopback on supported systems. It excludes this process to avoid translating its own speech. Local mode stores selected models in `%LOCALAPPDATA%\Volume Tools\models`. Online translation sends recognized text to the chosen service. See [privacy information](assets/privacy.html).
 
+## Listening and dubbing in 1.3.10
+
+Open the 3D map gear for dialogue clarity, center level, relative head size, ear cues, independent headphone trims and the height mix. **Output** reports the endpoint format. **Check effects** compares the same Windows playback samples in memory. **Object test** plays a quiet moving sound. The optional Windows object path also works with the app’s own dubbed speech. Original game objects cannot be recovered from mixed PCM.
+
+**Display & Dubbing** offers ten provider modes. Local shows ten speech models, ten translation models and ten voice styles. **All models** restores access to the complete library. **Test** translates a fixed sample and may use the selected provider’s quota. See [tested choices, hardware results and blind listening instructions](docs/deneyler-1.3.10.md).
+
 ## Reproduce the build
 
 Use Windows x64, Visual Studio C++ build tools and a Windows SDK, current stable Rust MSVC, CMake, LLVM/libclang, Git and Inno Setup 6. For browser checks install Node.js 22+ and Chrome. Run in Developer PowerShell from the repo root.

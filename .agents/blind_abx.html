@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Volume Tools · Kör dinleme</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101113;color:#f5f4ed;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:720px;margin:5vh auto;padding:22px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{font-size:12px;font-weight:700;letter-spacing:1.5px;color:#e8c558}h1{font-size:clamp(26px,5vw,40px);line-height:1.15;letter-spacing:-1.1px;margin:28px 0 12px}
+p,summary,footer{color:#bdbec7}p{margin:10px 0}article{margin:26px 0 12px;padding:clamp(12px,4vw,28px);background:#1a1c20;border:1px solid #33373e;border-radius:18px}
+button{border:1px solid #484c55;border-radius:10px;background:#26292f;color:inherit;cursor:pointer;font:600 15px "Segoe UI",sans-serif;padding:12px 8px;flex:1}
+button:hover:enabled,button:focus-visible{border-color:#e8c558}button:disabled{opacity:.42;cursor:default}button[aria-pressed=true],button.primary{background:#ecc64f;color:#171611;border-color:#ecc64f}
+button.play{font-size:25px;padding:22px 0}button.play:before{content:"▶";font-size:12px;margin-right:8px;vertical-align:middle}h2{font-size:16px;margin:22px 0 10px}
+[hidden]{display:none!important}progress{width:100%;height:6px;accent-color:#e8c558;border:none}#state{font-size:14px;min-height:22px;color:#e8c558}
+#next{width:100%;margin-top:24px}footer,details{font-size:14px}summary{cursor:pointer;margin:20px 0 8px}strong{color:#fff}
+#result b{font-size:34px;color:#e8c558}#result{overflow-wrap:anywhere}.row{gap:8px}@media(max-width:460px){main{margin-top:0;padding:16px}button{font-size:14px}header{font-size:10px}}
+</style>
+<main>
+<header><span>VOLUME TOOLS  /  ABX</span><span id="round"></span></header>
+<progress id="progress" value="0" max="12" aria-label="Tamamlanan turlar"></progress>
+<h1>Ses farkını duyabiliyor musun?</h1>
+<p>Önce A ve B’yi, ardından X’i dinle. X ikisinden birinin aynısı. Her turda etiketler yeniden karıştırılır.</p>
+<article id="quiz">
+<div class="row"><button class="play" data-i="0">A</button><button class="play" data-i="1">B</button><button class="play" data-i="2">X</button></div>
+<p id="state" role="status">Düşük sesle başla. Üç örneği de sonuna kadar dinle.</p>
+<h2>X hangisiyle aynı?</h2>
+<div class="row" id="guess"><button>A ile aynı</button><button>B ile aynı</button></div>
+<h2>Hangisini tercih edersin?</h2>
+<div class="row" id="preference"><button>A</button><button>B</button><button>Eşit</button></div>
+<button id="next" class="primary" disabled>Sonraki tur →</button>
+</article>
+<article id="result" hidden aria-live="polite"></article>
+<footer>Kulaklık kullan. İki örnekte de aynı çıkış ve ses düzeyini koru. Yeniden uzamsal efekt uygulama.</footer>
+<details><summary>Nasıl ölçüldü?</summary>
+<p>Volume Tools’un kulaklık filtresi ile __FORMAT__ durumundaki iki yönün kısa darbe yanıtları karşılaştırılıyor. Aynı dört saniyelik yapay müzik, sol ve sağ ön 30° için bu filtrelerden geçirildi. RMS düzeyleri eşlendi. Algılanan ses yüksekliği değişebilir.</p>
+<p>Bu deney, seçilen iki yön ve tek bir örnekle sınırlı. Film veya oyunun nesne verisini, tüm oda etkilerini ya da sistem gecikmesini karşılaştırmaz. Yanıtların bu sayfada kalır. Yenilersen test sıfırlanır.</p></details>
+</main>
+<script>
+const tracks=__AUDIO__;
+const el=id=>document.getElementById(id), list=s=>Array.from(document.querySelectorAll(s));
+const play=list('.play'), choice=list('#guess button'), pref=list('#preference button');
+const audio=new Audio(), bit=()=>crypto.getRandomValues(new Uint8Array(1))[0]&1;
+let n=0, correct=0, votes=[0,0,0], map, heard, guess, pick, playing=false;
+function update(){
+  choice.concat(pref).forEach(b=>b.disabled=playing||heard.size!==3);
+  el('next').disabled=playing||guess<0||pick<0||heard.size!==3;
+  el('next').textContent=n===11?'Sonucu göster':'Sonraki tur →';
+  play.forEach(b=>b.disabled=playing);
+}
+function start(){
+  const a=bit();map=[a,1-a,bit()];heard=new Set();guess=pick=-1;
+  el('round').textContent='TUR '+(n+1)+' / 12';el('progress').value=n;
+  if(n)el('state').textContent='A, B ve X yeniden karıştırıldı.';
+  choice.concat(pref,play).forEach(b=>b.setAttribute('aria-pressed','false'));update();
+}
+function finish(){
+  el('progress').value=12;el('round').textContent='12 / 12';el('quiz').hidden=true;
+  let term=1,p=0;for(let i=0;i<=12;i++){if(i>=correct)p+=term/4096;term*= (12-i)/(i+1);}
+  let r=el('result');r.hidden=false;
+  r.innerHTML='<b>'+correct+' / 12 doğru</b><p>Rastgele yanıtla bu kadar veya daha fazla doğru yapma olasılığı %'+(100*p).toFixed(2)+'.</p><h2>Tercihlerin</h2><p>Volume Tools · '+votes[0]+'<br>__FORMAT__ · '+votes[1]+'<br>Eşit · '+votes[2]+'</p><p>Farkı ayırt etme ve ses tercihi ayrı sonuçlardır.</p><button id="restart">Yeniden başla</button>';
+  el('restart').onclick=()=>location.reload();
+}
+play.forEach((b,i)=>b.onclick=()=>{
+  if(playing)return;playing=true;update();b.setAttribute('aria-pressed','true');
+  el('state').textContent='ABX'[i]+' çalıyor…';
+  const done=ok=>{playing=false;b.setAttribute('aria-pressed','false');if(ok)heard.add(i);
+    el('state').textContent=ok?(heard.size===3?'Yanıtını ve tercihini seç. İstersen tekrar dinle.':heard.size+' / 3 örnek dinlendi.'):'Ses açılamadı. Çıkışı kontrol edip tekrar dene.';update();};
+  audio.onended=()=>done(true);audio.onerror=()=>done(false);audio.src=tracks[map[i]];audio.play().catch(()=>done(false));
+});
+[choice,pref].forEach((group,k)=>group.forEach((b,i)=>b.onclick=()=>{
+  group.forEach(x=>x.setAttribute('aria-pressed',String(b===x)));if(k)pick=i;else guess=i;update();
+}));
+el('next').onclick=()=>{correct+=Number(map[guess]===map[2]);votes[pick===2?2:map[pick]]++;if(++n===12)finish();else start();};
+start();
+</script>
+</html>

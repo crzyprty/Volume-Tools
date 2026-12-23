@@ -19,6 +19,8 @@ pub(crate) mod json;
 #[cfg(windows)]
 mod router_runtime;
 #[cfg(windows)]
+mod listening_panel;
+#[cfg(windows)]
 mod startup;
 #[cfg(windows)]
 mod taskbar;
@@ -439,9 +441,9 @@ fn render_amp_settings_body(
 }
 
 #[cfg(windows)]
-fn render_speech_models(ui: &mut egui::Ui, choices: &mut dubbing::models::Choices, provider: impl FnOnce(&mut egui::Ui)) {
+fn render_speech_models(ui: &mut egui::Ui, choices: &mut dubbing::models::Choices, all: bool, provider: impl FnOnce(&mut egui::Ui)) {
     use dubbing::models::{self,Asr,Mt,Voice};
-    fn pick<T: Copy+PartialEq>(ui:&mut egui::Ui,label:&str,value:&mut T,options:&[(T,&str,&str)]) {
+    fn pick<T: Copy+PartialEq>(ui:&mut egui::Ui,label:&str,value:&mut T,options:&[(T,&str,&str)], picks: [T;10], all: bool) {
         let title=options.iter().find(|o|o.0==*value).unwrap();
         ui.label(RichText::new(label).size(11.5).color(MUTED));
         egui::ComboBox::from_id_salt(("local-model",label))
@@ -455,6 +457,7 @@ fn render_speech_models(ui: &mut egui::Ui, choices: &mut dubbing::models::Choice
                     }
                 }
                 for &(key,name,details) in options {
+                    if !all && !picks.contains(&key) { continue; }
                     let mut text=egui::text::LayoutJob::default();
                     text.append(name,0.,egui::TextFormat{font_id:egui::FontId::proportional(11.5),
                         color:if key==*value{GOLD_BRIGHT}else{egui::Color32::WHITE},..Default::default()});
@@ -469,12 +472,12 @@ fn render_speech_models(ui: &mut egui::Ui, choices: &mut dubbing::models::Choice
         cols[0].label(RichText::new("Provider").size(11.5).color(MUTED));
         provider(&mut cols[0]);
         let ui=&mut cols[1];
-    pick(ui,"Speech",&mut choices.asr,Asr::MENU);
+    pick(ui,"Speech",&mut choices.asr,Asr::MENU,Asr::PICKS,all);
     });
     ui.add_space(3.);
     ui.columns(2,|cols|{
     let ui=&mut cols[0];
-    pick(ui,"Translate",&mut choices.mt,Mt::MENU);
+    pick(ui,"Translate",&mut choices.mt,Mt::MENU,Mt::PICKS,all);
     let ui=&mut cols[1];
     pick(ui,"Voice",&mut choices.voice,&[
         (Voice::Windows,"Windows","Installed voices · No model download"),
@@ -499,7 +502,7 @@ fn render_speech_models(ui: &mut egui::Ui, choices: &mut dubbing::models::Choice
         (Voice::V2M3,"Supertonic 2 M3","267 MB · EN, KO, ES, PT, FR only"),
         (Voice::V2M4,"Supertonic 2 M4","267 MB · EN, KO, ES, PT, FR only"),
         (Voice::V2M5,"Supertonic 2 M5","267 MB · EN, KO, ES, PT, FR only"),
-    ]);
+    ],Voice::PICKS,all);
     });
 }
 
@@ -544,7 +547,7 @@ fn render_dubbing_settings_body(
     };
     if previous == Provider::Local {
         let before = settings.local;
-        render_speech_models(ui,&mut settings.local,provider_picker);
+        render_speech_models(ui,&mut settings.local,model_list.all_models,provider_picker);
         if previous != settings.provider || before != settings.local { *status=None; }
         if previous != settings.provider {ui.ctx().request_repaint();return;}
         ui.add_space(5.);
@@ -557,6 +560,9 @@ fn render_dubbing_settings_body(
                     Err(error)=>error,
                 });
             }
+            model_list.test_button(ui, settings, status);
+            ui.checkbox(&mut model_list.all_models, "All models")
+                .on_hover_text("Show the full library, including Auto, Windows and earlier selections.");
             let progress=dubbing::models::status();
             let busy=dubbing::models::busy();
             if busy {ui.ctx().request_repaint_after(Duration::from_millis(250));}
@@ -698,7 +704,13 @@ fn render_dubbing_settings_body(
         };
         let save =
             egui::Button::new(RichText::new("Save").size(11.5)).min_size(Vec2::new(56.0, 20.0));
-        if ui.add_enabled(can_save, save).clicked() || (can_save && save_on_enter) {
+        let save_clicked = ui.horizontal(|ui| {
+            ui.add_space(((ui.available_width() - 124.) * 0.5).max(0.));
+            let clicked = ui.add_enabled(can_save, save).clicked();
+            model_list.test_button(ui, settings, status);
+            clicked
+        }).inner;
+        if save_clicked || (can_save && save_on_enter) {
             *status = Some(match dubbing::save_translation_settings(settings) {
                 Ok(()) if settings.provider == Provider::Local => String::new(),
                 Ok(()) => "Saved".to_string(),
@@ -1516,6 +1528,8 @@ impl WallpaperIntervalUnit {
 #[cfg(windows)]
 #[derive(Default)]
 struct TranslationModelList {
+    all_models: bool,
+    test: Option<(dubbing::TranslationSettings, Receiver<Result<String, String>>)>,
     request: Option<dubbing::ModelListRequest>,
     refresh_at: Option<Instant>,
     pending: Option<Receiver<Result<Vec<String>, dubbing::ModelListError>>>,
@@ -1524,6 +1538,39 @@ struct TranslationModelList {
 
 #[cfg(windows)]
 impl TranslationModelList {
+    fn test_button(&mut self, ui: &mut egui::Ui, settings: &dubbing::TranslationSettings, status: &mut Option<String>) {
+        if let Some((original, rx)) = &self.test {
+            match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => ui.ctx().request_repaint_after(Duration::from_millis(150)),
+                result => {
+                    if original == settings {
+                        *status = Some(match result {
+                            Ok(Ok(message)) | Ok(Err(message)) => message,
+                            Err(_) => "Translation test stopped".into(),
+                        });
+                    }
+                    self.test = None;
+                }
+            }
+        }
+        let local = settings.provider == dubbing::TranslationProvider::Local;
+        let hint = if local { "Translate a fixed sample with the selected local model. Save first to download it." }
+            else { "Sends a fixed English sample to the selected provider for Turkish translation. API charges may apply." };
+        if ui.add_enabled(self.test.is_none(), egui::Button::new(if self.test.is_some() {"Testing…"} else {"Test"}))
+            .on_hover_text(hint).clicked() {
+            let (tx, rx) = mpsc::channel();
+            let config = settings.clone();
+            let ctx = ui.ctx().clone();
+            if std::thread::Builder::new().name("translation-test".into()).spawn(move || {
+                let _ = tx.send(dubbing::test_translation(&config));
+                ctx.request_repaint();
+            }).is_ok() {
+                self.test = Some((settings.clone(), rx));
+                *status = None;
+            } else { *status = Some("Could not start test".into()); }
+        }
+    }
+
     fn poll(&mut self, ctx: &egui::Context, request: Option<dubbing::ModelListRequest>) {
         use dubbing::ModelListError::Failed;
 
@@ -1739,6 +1786,8 @@ struct VolumeToolsApp {
     sound_3d_custom_elev_code: u8,
     sound_3d_hrtf_profile: usize,
     sound_3d_studio_open: bool,
+    #[cfg(windows)]
+    listening_panel: listening_panel::Panel,
     sound_3d_studio_copy_idx: usize,
     user_slots: [Option<[f32; volume_boss_dsp::EQ_BAND_COUNT]>; EQ_SAVE_SLOT_COUNT],
     active_slot: Option<usize>,
@@ -2195,6 +2244,8 @@ impl VolumeToolsApp {
             sound_3d_custom_elev_code,
             sound_3d_hrtf_profile,
             sound_3d_studio_open: false,
+            #[cfg(windows)]
+            listening_panel: listening_panel::Panel::load(),
             sound_3d_studio_copy_idx: 0,
             stage,
             last_stage_params: stage_params,
@@ -4845,6 +4896,15 @@ impl VolumeToolsApp {
                 });
             });
 
+        ui.add_space(4.0);
+
+        #[cfg(windows)]
+        egui::Frame::new().fill(card_bg).stroke(Stroke::new(1.0_f32, card_border))
+            .corner_radius(12).inner_margin(egui::Margin::symmetric(14, 9))
+            .show(ui, |ui| {
+                ui.set_width(inner_w);
+                self.listening_panel.show(ui, self.sound_3d_enabled && self.sound_3d_processing_enabled);
+            });
         ui.add_space(4.0);
 
         // 2. Main 8-Parameter + Defaults Custom Profile Card

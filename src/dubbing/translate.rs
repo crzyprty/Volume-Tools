@@ -140,6 +140,11 @@ pub(super) fn translate_text(
     if text.is_empty() {
         return Err("No spoken text".into());
     }
+    if cfg.provider == Local && let Some(pair) = cfg.local.mt.pair() {
+        if src.split('-').next()!=Some(pair.source) || dst.split('-').next()!=Some(pair.target) {
+            return Err(format!("This model requires {} to {}.", pair.source, pair.target));
+        }
+    }
     if src.eq_ignore_ascii_case(dst) {
         return Ok(text.to_owned());
     }

@@ -2,6 +2,13 @@
 
 23 Aralık 2026 · [İncelenen kaynak](https://github.com/crzyprty/Volume-Tools/tree/4d875cd70629c304756bf27750b3082f2b45a125) · [Güncel GitHub kayıtları](https://github.com/crzyprty/Volume-Tools/issues) · [Dolby Atmos karşılaştırması](dolby-atmos.md)
 
+## 1.3.10 sonuçları
+
+- OPUS için yön denetimi eklendi. Desteklenmeyen sesin sessizce Windows sesine dönmesi kaldırıldı. Dil uyumsuzluğu artık görünür.
+- İlk tanılama denemesinde aynı anda dört işlemci oluşturmak yığın taşmasına yol açtı. Deneme sıralı çalışıyor. Sessiz veya eksik veri başarı sayılmıyor.
+- Windows nesne akışının ilk aygıt testinde geçici etkinleştirme verisi yanlış serbest bırakılıyordu. Ödünç alınan verinin ömrü düzeltildi. Aynı aygıtta beş ardışık deneme geçti.
+- [Aygıt ve ölçüm raporu](deneyler-1.3.10.md) güncellendi. Sürücü ve #1 değişmeden kaldı. Gerçek sistem çıkışı, fiziksel yüksek kanallar, anahtar isteyen hizmetler ve insan dinleme sonuçları ayrıca doğrulanmalı.
+
 ## 1.3.9 sonuçları
 
 **#1 açık.** Önceki 2.0.0.1 aygıtı Windows tarafından Kod 52 ile engelleniyor. Yeni 2.0.1.0 sürücüsünün WDK derlemesi ve paket denetimleri geçti. Microsoft imzası ve çalışan bir aygıtla doğrulama bekleniyor. [İmza seçenekleri ve başvuru taslağı](surucu-imzalama.md) ile [sürücü test planı](../driver/README.md) ayrı izleniyor. Kurulum sürücü yüklemiyor.

@@ -20,6 +20,9 @@ use windows::Win32::System::Threading::{
 use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PCWSTR};
 
 use crate::RouterDsp;
+
+#[path = "diagnostics.rs"]
+pub mod diagnostics;
 use crate::driver::{self, Adapter};
 
 const CONTROL_MAGIC: u32 = 0x5642_4F53;
@@ -345,8 +348,7 @@ fn channel_mask_for_channels(channels: usize) -> Option<u32> {
 
 const CANDIDATE_SAMPLE_RATES: [u32; 6] = [192_000, 176_400, 96_000, 88_200, 48_000, 44_100];
 
-fn is_hardware_rate_supported(client: &AudioClient, rate: u32, channels: usize) -> bool {
-    let mask = channel_mask_for_channels(channels);
+fn is_hardware_rate_supported(client: &AudioClient, rate: u32, channels: usize, mask: Option<u32>) -> bool {
     for (container_bits, valid_bits, sample_type) in [
         (32, 32, SampleType::Float),
         (32, 24, SampleType::Int),
@@ -395,12 +397,18 @@ fn candidate_quality_rates(max_hw_rate: u32, phys_mix_rate: u32, virt_mix_rate: 
     rates
 }
 
-// For other speaker masks, negotiate stereo and let the endpoint map the pair.
-// Truncating a 7.1 frame to four samples would route center/LFE into rear L/R.
-fn render_channel_count(mix: usize) -> usize {
-    match mix {
-        1 | 2 | 6 | 8 => mix,
-        _ => 2,
+// WAVEFORMATEXTENSIBLE uses ascending set-bit order. Eight channels can
+// mean either 7.1 or 5.1.2. Never infer heights from channel count alone.
+const TOP_FRONT: u32 = 0x5000;
+const TOP_BACK: u32 = 0x28000;
+const HEIGHT_714: u32 = 0x63f | TOP_FRONT | TOP_BACK;
+pub(super) fn render_layout(channels: usize, mask: u32) -> (usize, u32) {
+    match (channels, mask) {
+        (1, 0 | 4) => (1,4),
+        (6, 0x3f | 0x60f) | (8, 0x63f) | (12, HEIGHT_714) => (channels,mask),
+        (8, m) if matches!(m & 0xfff, 0x3f | 0x60f) &&
+            matches!(m & !0xfff, TOP_FRONT | TOP_BACK) => (8,m),
+        _ => (2,3),
     }
 }
 
@@ -410,7 +418,7 @@ fn negotiate_highest_audio_quality(
     _virtual_id: &str,
     physical_dev: &Device,
     _physical_id: &str,
-) -> (Vec<u32>, usize, usize) {
+) -> (Vec<u32>, usize, usize, u32) {
     let phys_client = physical_dev.get_iaudioclient().ok();
     let phys_mix = phys_client.as_ref().and_then(|c| c.get_mixformat().ok());
     let virt_mix = virtual_dev
@@ -418,10 +426,10 @@ fn negotiate_highest_audio_quality(
         .and_then(|c| c.get_mixformat())
         .ok();
 
-    let render_channels = phys_mix
+    let (render_channels, render_mask) = phys_mix
         .as_ref()
-        .map(|m| render_channel_count(m.get_nchannels() as usize))
-        .unwrap_or(CHANNELS as usize);
+        .map(|m| render_layout(m.get_nchannels() as usize, m.get_dwchannelmask()))
+        .unwrap_or((2, 3));
 
     let capture_channels = virt_mix
         .as_ref()
@@ -443,13 +451,13 @@ fn negotiate_highest_audio_quality(
         .and_then(|client| {
             CANDIDATE_SAMPLE_RATES
                 .into_iter()
-                .find(|&rate| is_hardware_rate_supported(client, rate, render_channels))
+                .find(|&rate| is_hardware_rate_supported(client, rate, render_channels, Some(render_mask)))
         })
         .unwrap_or(phys_mix_rate)
         .max(phys_mix_rate);
 
     let rates = candidate_quality_rates(max_hw_rate, phys_mix_rate, virt_mix_rate);
-    (rates, capture_channels, render_channels)
+    (rates, capture_channels, render_channels, render_mask)
 }
 
 struct OpenedLoopback {
@@ -459,7 +467,7 @@ struct OpenedLoopback {
     self_isolated: bool,
 }
 
-fn initialize_polling_loopback(
+pub(super) fn initialize_polling_loopback(
     device: &Device,
     format: &WaveFormat,
 ) -> Result<AudioClient, String> {
@@ -1376,6 +1384,38 @@ fn remap_output(src: &[f32], input: usize, dst: &mut Vec<f32>, output: usize) {
     }
 }
 
+// PCM elevation is derived from the speaker bed. It never moves FC or LFE.
+// Equal-power split means no gain on an individual output after the limiter.
+fn remap_heights(src: &[f32], input: usize, dst: &mut Vec<f32>, mask: u32, height: u8) {
+    let bed = if mask == HEIGHT_714 { 8 } else { 6 };
+    let channels = mask.count_ones() as usize;
+    let (up, down) = (f32::from(height.min(100)) * std::f32::consts::FRAC_PI_2 / 100.).sin_cos();
+    dst.clear();
+    for f in src.chunks_exact(input) {
+        let start = dst.len();
+        dst.resize(start + channels, 0.);
+        let out = &mut dst[start..];
+        out[..input.min(bed)].copy_from_slice(&f[..input.min(bed)]);
+        if input == 8 && bed == 6 {
+            for i in 4..6 { out[i] = (f[i]+f[i+2])*0.5; }
+        } else if input == 6 && bed == 8 {
+            out[4..6].fill(0.);
+            out[6..8].copy_from_slice(&f[4..6]);
+        }
+        for i in 0..channels-bed {
+            let rear = i>=2 || mask & !0xfff == TOP_BACK;
+            let source = if rear && input > 2 {
+                (if bed == 8 && input == 6 { 6 } else { 4 }) + i%2
+            } else { i%2 };
+            // With stereo, split the raised share equally across both pairs.
+            let both = input==2 && bed==8;
+            if both && i>=2 { out[bed+i] = out[bed+i-2]; continue; }
+            out[bed+i] = out[source] * up * if both {std::f32::consts::FRAC_1_SQRT_2} else {1.};
+            out[source] *= down;
+        }
+    }
+}
+
 // Send a whole interleaved block to the WASAPI queue in one bulk copy.
 fn enqueue_pcm(queue: &mut VecDeque<u8>, samples: &[f32]) {
     #[cfg(target_endian = "little")]
@@ -1404,6 +1444,8 @@ fn process_capture_bytes(
     total_fade_frames: usize,
     capture_channels: usize,
     render_channels: usize,
+    render_mask: u32,
+    listening: crate::Listening,
     meter: &mut crate::meter::RouteMeter,
     settings: (u32, u32),
     queue_ms: f32,
@@ -1445,6 +1487,13 @@ fn process_capture_bytes(
     dsp.set_audiophile_params(studio_params(control.audiophile_params()));
     // Live WASAPI always uses the 100 dB curve behind linked peak protection.
     dsp.set_extended_boost(true);
+
+    let personal = if packed_eq & volume_boss_dsp::SOUND_3D_FLAG_ENABLED != 0 {
+        listening
+    } else { crate::Listening::default() };
+    if boost > 0 {
+        dsp.prepare_listening(samples, capture_channels, personal);
+    }
 
     let mut output_peak = 0.0_f32;
     let mut clipped_samples = 0_u32;
@@ -1491,7 +1540,11 @@ fn process_capture_bytes(
         } else {
             samples.fill(0.0);
         }
-        if capture_channels == render_channels {
+        if capture_channels == render_channels && render_mask & !0xfff == 0 {
+            if render_channels == 2 {
+                dsp.dialogue.balance(samples, personal);
+                output_peak = crate::meter::peak(samples);
+            }
             meter.record(samples, render_channels, [input_peak, dsp.mix_peak, dsp.tone_peak], dsp, queue_ms);
             enqueue_pcm(render_queue, samples);
             control.record_telemetry(output_peak, clipped_samples);
@@ -1499,13 +1552,22 @@ fn process_capture_bytes(
             control.mark_processed();
             return;
         }
-        remap_output(samples, capture_channels, render_samples, render_channels);
+        if render_mask & !0xfff != 0 {
+            remap_heights(samples, capture_channels, render_samples, render_mask, personal.height_pct);
+            output_peak = crate::meter::peak(render_samples);
+        } else {
+            remap_output(samples, capture_channels, render_samples, render_channels);
+        }
     }
     if boost != 0 && render_channels == 1 && render_samples.len() == 2 * (samples.len()/capture_channels) {
         // The surround fold-down above already included center, LFE and sides.
         fold_stereo_to_mono(render_samples);
     }
 
+    if boost > 0 && render_channels == 2 {
+        dsp.dialogue.balance(render_samples, personal);
+        output_peak = crate::meter::peak(render_samples);
+    }
     let stages = if boost == 0 { [0.; 3] } else { [input_peak, dsp.mix_peak, dsp.tone_peak] };
     meter.record(render_samples, render_channels, stages, dsp, queue_ms);
     enqueue_pcm(render_queue, render_samples);
@@ -1619,7 +1681,7 @@ fn run_live_route_until_switch(
         .get_device(virtual_id)
         .map_err(|error| format!("Virtual output is unavailable: {error}"))?;
     log_router("Route setup: endpoint handles opened.");
-    let (candidate_rates, negotiated_capture_channels, negotiated_render_channels) =
+    let (candidate_rates, negotiated_capture_channels, negotiated_render_channels, render_mask) =
         negotiate_highest_audio_quality(
             &virtual_device,
             virtual_id,
@@ -1690,7 +1752,7 @@ fn run_live_route_until_switch(
             SampleType::Float,
             rate as usize,
             render_channels,
-            channel_mask_for_channels(render_channels),
+            Some(render_mask),
         );
         let render_attempt = open_physical_render_client(
             &physical_device,
@@ -2057,6 +2119,8 @@ fn run_live_route_until_switch(
             total_fade_frames,
             capture_channels,
             render_channels,
+            if render_channels == 2 { 3 } else { render_mask },
+            crate::Listening::current(),
             &mut route_meter,
             settings,
             (old_bytes / render_bytes_per_frame) as f32 * 1000.0 / sample_rate as f32,
@@ -2364,12 +2428,34 @@ mod endpoint_tests {
 
     #[test]
     fn external_layouts_do_not_misroute_center_and_lfe() {
-        for n in [1, 2, 6, 8] {
-            assert_eq!(super::render_channel_count(n), n);
+        for (n,m) in [(1,4),(2,3),(6,0x60f),(8,0x63f),(8,0x560f),(8,0x2803f),(12,super::HEIGHT_714)] {
+            assert_eq!(super::render_layout(n,m), (n,m));
         }
-        for n in [0, 3, 4, 5, 7, 10, 16] {
-            assert_eq!(super::render_channel_count(n), 2);
+        for (n,m) in [(8,0),(8,0xff),(12,0),(4,0x33),(12,0x63f),(8,super::HEIGHT_714)] {
+            assert_eq!(super::render_layout(n,m), (2,3));
         }
+    }
+
+    #[test]
+    fn raised_beds_preserve_dialogue_bass_and_channel_order() {
+        let mut dst=vec![];
+        let src=[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8];
+        super::remap_heights(&src,8,&mut dst,0x560f,0);
+        assert_eq!(dst.len(),8);
+        assert_eq!(&dst[..4],&src[..4]);
+        assert!((dst[4]-0.6).abs()<1e-6 && dst[6..]==[0.;2]);
+        super::remap_heights(&src,8,&mut dst,super::HEIGHT_714,50);
+        assert_eq!(dst.len(),12);
+        assert_eq!(&dst[2..4],&src[2..4]);
+        assert_eq!(&dst[6..8],&src[6..8]);
+        for (i,j) in [(0,8),(1,9),(4,10),(5,11)] {
+            assert!((dst[i].hypot(dst[j])-src[i]).abs()<1e-6 && dst[j]>0.);
+        }
+        super::remap_heights(&src[..2],2,&mut dst,super::HEIGHT_714,100);
+        assert!(dst[2..8].iter().all(|v| *v==0.));
+        assert!((dst[8].hypot(dst[10])-0.1).abs()<1e-6);
+        super::remap_heights(&src[..6],6,&mut dst,0x2860f,100);
+        assert_eq!(&dst[6..],&src[4..6]);
     }
 
     #[test]
@@ -2657,7 +2743,7 @@ mod endpoint_tests {
         let phys_id = super::auto_physical_endpoint_id().unwrap();
         let phys_dev = enumerator.get_device(&phys_id).unwrap();
         let virt_dev = super::find_virtual_device(&enumerator).unwrap();
-        let (rates, cap_ch, ren_ch) =
+        let (rates, cap_ch, ren_ch, mask) =
             super::negotiate_highest_audio_quality(&virt_dev, "", &phys_dev, &phys_id);
         let rate = rates[0];
         let cap_fmt = super::WaveFormat::new(
@@ -2674,7 +2760,7 @@ mod endpoint_tests {
             super::SampleType::Float,
             rate as usize,
             ren_ch,
-            super::channel_mask_for_channels(ren_ch),
+            Some(mask),
         );
         let cap = super::open_loopback_capture_client(
             &enumerator,

@@ -497,9 +497,19 @@ pub fn synthesize_directional_hrir(
     sample_rate: f32,
     profile: HrtfProfile,
 ) -> ([f32; HRIR_TAPS], [f32; HRIR_TAPS], f32, f32) {
+    personalized_hrir(azimuth_deg, elevation_deg, sample_rate, profile, [0, 0])
+}
+
+fn personalized_hrir(
+    azimuth_deg: f32,
+    elevation_deg: f32,
+    sample_rate: f32,
+    profile: HrtfProfile,
+    tuning: [i8; 2],
+) -> ([f32; HRIR_TAPS], [f32; HRIR_TAPS], f32, f32) {
     let sr = sample_rate.clamp(8_000.0, 384_000.0);
     let nyquist = sr * 0.5;
-    let contrast = profile.pinna_contrast();
+    let contrast = profile.pinna_contrast() * (1.0 + f32::from(tuning[1]) / 100.0);
     let df_lift = profile.diffuse_field_lift_db();
 
     let az_rad = azimuth_deg.clamp(-180.0, 180.0).to_radians();
@@ -623,7 +633,8 @@ pub fn synthesize_directional_hrir(
     let h_l = build_ear_fir(-1.0);
     let h_r = build_ear_fir(1.0);
 
-    let itd_s = woodworth_itd_seconds(azimuth_deg, elevation_deg, profile.head_radius_m());
+    let radius = profile.head_radius_m() * (1.0 + f32::from(tuning[0]) / 100.0);
+    let itd_s = woodworth_itd_seconds(azimuth_deg, elevation_deg, radius);
     let itd_samples = itd_s * sr;
     let (delay_l, delay_r) = if itd_samples >= 0.0 {
         // Sound came from left -> delay right ear
@@ -635,7 +646,7 @@ pub fn synthesize_directional_hrir(
     (h_l, h_r, delay_l, delay_r)
 }
 
-// At 384 kHz even the largest current head (112 mm) needs < 323 delay samples.
+// At 384 kHz even the largest profile with +20% head size needs < 390 delay samples.
 // Keep the complete filter tail and one sample for fractional interpolation.
 const CONVOLVER_RING: usize = 512;
 const MAX_ITD_SAMPLES: f32 = (CONVOLVER_RING - HRIR_TAPS - 1) as f32;
@@ -685,8 +696,13 @@ impl DirectionalHrirFilter {
         sample_rate: f32,
         profile: HrtfProfile,
     ) {
+        self.configure_personal(azimuth_deg, elevation_deg, sample_rate, profile, [0, 0]);
+    }
+
+    pub(crate) fn configure_personal(&mut self, azimuth_deg: f32, elevation_deg: f32,
+        sample_rate: f32, profile: HrtfProfile, tuning: [i8; 2]) {
         let (hl, hr, dl, dr) =
-            synthesize_directional_hrir(azimuth_deg, elevation_deg, sample_rate, profile);
+            personalized_hrir(azimuth_deg, elevation_deg, sample_rate, profile, tuning);
         self.h_l = hl;
         self.h_r = hr;
         self.delay_l = dl;
@@ -849,6 +865,7 @@ impl Default for BinauralRenderParams {
 
 /// Complete 8-Channel (7.1 Surround -> Binaural Stereo) HRIR Spatial Renderer.
 pub struct Multichannel71BinauralEngine {
+    tuning: [i8; 2],
     speaker_hrirs: [DirectionalHrirFilter; NUM_7_1_CHANNELS],
     lfe_lp: BiquadState,
     lfe_lp_coeffs: BiquadCoeffs,
@@ -861,6 +878,7 @@ pub struct Multichannel71BinauralEngine {
 impl Default for Multichannel71BinauralEngine {
     fn default() -> Self {
         Self {
+            tuning: [0; 2],
             speaker_hrirs: core::array::from_fn(|_| DirectionalHrirFilter::default()),
             lfe_lp: BiquadState::default(),
             lfe_lp_coeffs: BiquadCoeffs::low_pass(120.0, 48_000.0, 0.707),
@@ -879,6 +897,13 @@ impl Multichannel71BinauralEngine {
         }
         self.lfe_lp.reset();
         self.room.reset();
+    }
+
+    pub(crate) fn tune(&mut self, tuning: [i8; 2]) {
+        if self.tuning != tuning {
+            self.tuning = tuning;
+            self.configured = false;
+        }
     }
 
     pub fn ensure_configured(&mut self, sample_rate: f32, profile: HrtfProfile) {
@@ -904,7 +929,7 @@ impl Multichannel71BinauralEngine {
                 };
                 let curated = profile == HrtfProfile::Base || (crate::PROFILE_MENU.contains(&(profile as usize)) && profile as usize != 0);
                 let (az, el) = if curated && ch != CH_FC { (az.signum()*angle,height) } else { (az,el) };
-                self.speaker_hrirs[ch].configure(az, el, sr, profile);
+                self.speaker_hrirs[ch].configure_personal(az, el, sr, profile, self.tuning);
             }
         }
     }
@@ -1040,4 +1065,23 @@ mod steering_tests {
         assert_eq!((left[1], right[0]), (0., 0.));
         assert_eq!(energy(CH_LFE, -1.), energy(CH_LFE, 1.));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn tuning_changes_delay_and_pinna_and_invalidates_profile_cache() {
+    let profile = HrtfProfile::BalancedStudio;
+    let baseline = synthesize_directional_hrir(95., 15., 384000., profile);
+    let wider = personalized_hrir(95., 15., 384000., profile, [20, 0]);
+    let brighter = personalized_hrir(95., 15., 384000., profile, [0, 25]);
+    assert_eq!(baseline.0, wider.0);
+    assert!((wider.2 - baseline.2 * 1.2).abs() < 0.001 && wider.2 > 0.);
+    assert_eq!(baseline.2, brighter.2);
+    assert_ne!(baseline.0, brighter.0);
+    let mut engine = Multichannel71BinauralEngine::default();
+    engine.ensure_configured(48000., profile);
+    let previous = engine.speaker_hrirs[CH_SL].delay_r;
+    engine.tune([-20, 0]);
+    engine.ensure_configured(48000., profile);
+    assert!(engine.speaker_hrirs[CH_SL].delay_r < previous);
 }

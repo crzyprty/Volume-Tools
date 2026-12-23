@@ -561,3 +561,112 @@ fn dubbing_capture_leveler_stabilizes_quiet_loud_and_fluctuating_speech() {
 fn wasapi_silent_render() {
     play_pcm_wasapi_cancellable(&[0.; 2400], 24000, 1, || false).unwrap();
 }
+
+#[test]
+fn quick_model_compatibility() {
+    use models::*;
+    let mut c = Choices { asr: Asr::Tiny, mt: Mt::OpusTrEn, voice: Voice::F1 };
+    assert!(c.validate(None, "en-US").is_ok());
+    assert!(c.validate(Some("de"), "en-US").is_err());
+    assert!(c.validate(None, "tr-TR").is_err());
+    let cfg=TranslationSettings { provider:TranslationProvider::Local, local:c, ..Default::default() };
+    assert!(translate::translate_text("test",Some("tr"),"tr",&cfg).is_err());
+    c.asr = Asr::TinyEn;
+    assert!(c.validate(None, "en-US").is_err());
+    c.mt = Mt::Hy;
+    c.voice = Voice::V2F1;
+    assert!(c.validate(None, "tr-TR").is_err());
+    let cfg=TranslationSettings { provider:TranslationProvider::Local, local:c, ..Default::default() };
+    assert_eq!(translate::translate_text("test",Some("tr"),"tr",&cfg).unwrap(), "test");
+    for voice in Voice::PICKS {
+        c.voice = voice;
+        assert!(c.validate(Some("en"), "tr-TR").is_ok());
+    }
+}
+
+#[test]
+#[ignore = "Run prepare_quick_picks first. Tests real offline translations."]
+fn exercise_quick_translations() {
+    let mut failures = Vec::new();
+    let mut settings = TranslationSettings { provider: TranslationProvider::Local, ..Default::default() };
+    for id in models::Mt::PICKS {
+        settings.local.mt = id;
+        let expected = match id.pair().map(|p| p.target).unwrap_or("tr") {
+            "de" => "bahnhof", "es" => "estación", "fr" => "gare", "it" => "stazione",
+            "en" => "station", "tr" => "istasyon", _ => unreachable!(),
+        };
+        match test_translation(&settings) {
+            Ok(s) if s.to_lowercase().contains(expected) => eprintln!("Translated {id:?}"),
+            Ok(_) => failures.push(format!("{id:?} unexpected translation")),
+            Err(e) => failures.push(format!("{id:?} {e}")),
+        }
+    }
+    local::release();
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+fn provider_tests_require_configuration_before_requests() {
+    for provider in TranslationProvider::SERVICES {
+        let settings = TranslationSettings { provider, ..Default::default() };
+        assert_eq!(validate_provider(&settings).is_ok(),
+            matches!(provider, TranslationProvider::Local | TranslationProvider::Auto));
+    }
+}
+
+thread_local! {
+    static EXPECT_PROVIDER: std::cell::Cell<Option<TranslationProvider>> = const { std::cell::Cell::new(None) };
+}
+
+// Inspect the real dispatch, URL, authentication and response parsing. This
+// interceptor only exists in tests and never forwards an HTTP request.
+pub(super) fn provider_fixture() -> Option<&'static ureq::Agent> {
+    EXPECT_PROVIDER.get()?;
+    static MOCK: OnceLock<ureq::Agent> = OnceLock::new();
+    Some(MOCK.get_or_init(|| ureq::builder().middleware(
+        |request: ureq::Request, _next: ureq::MiddlewareNext| {
+            use TranslationProvider::*;
+            let provider = EXPECT_PROVIDER.get().unwrap();
+            let url = url::Url::parse(request.url()).unwrap();
+            let (host,auth,reply) = match provider {
+                Auto => ("translate.googleapis.com", None, r#"[[["Merhaba"]]]"#),
+                AiStudio => ("generativelanguage.googleapis.com", Some(("x-goog-api-key","fixture")),
+                    r#"{"candidates":[{"content":{"parts":[{"text":"Merhaba"}]}}]}"#),
+                Microsoft => ("api.cognitive.microsofttranslator.com", Some(("Ocp-Apim-Subscription-Key","fixture")),
+                    r#"[{"translations":[{"text":"Merhaba"}]}]"#),
+                DeepL => ("api.deepl.com", Some(("Authorization","DeepL-Auth-Key fixture")),
+                    r#"{"translations":[{"text":"Merhaba"}]}"#),
+                OpenAi | Mistral | Groq | DeepSeek | Custom => {
+                    let host = match provider {
+                        OpenAi => "api.openai.com", Mistral => "api.mistral.ai", Groq => "api.groq.com",
+                        DeepSeek => "api.deepseek.com", Custom => "example.invalid", _=>unreachable!(),
+                    };
+                    assert!(url.path().ends_with("/chat/completions"));
+                    (host,Some(("Authorization","Bearer fixture")),r#"{"choices":[{"message":{"content":"Merhaba"}}]}"#)
+                }
+                _ => panic!("Unexpected network request"),
+            };
+            assert_eq!(url.host_str(),Some(host));
+            assert_eq!(url.scheme(),"https");
+            if let Some((header,value))=auth {assert_eq!(request.header(header),Some(value));}
+            Ok(ureq::Response::new(200,"OK",reply).unwrap())
+        }).build()))
+}
+
+#[test]
+fn provider_dispatch_with_synthetic_responses() {
+    for provider in TranslationProvider::SERVICES {
+        if provider == TranslationProvider::Local {continue;}
+        EXPECT_PROVIDER.set(Some(provider));
+        let mut s=TranslationSettings {
+            provider, gemini_api_key:"fixture".into(), deepl_api_key:"fixture".into(),
+            microsoft_api_key:"fixture".into(), custom_api_key:"fixture".into(),
+            custom_endpoint:"https://example.invalid/v1/chat/completions".into(),
+            custom_model:"demo".into(),..Default::default()
+        };
+        if let Some(chat)=s.chat_settings_mut(provider) {chat.api_key="fixture".into();}
+        let result=test_translation(&s).unwrap();
+        assert!(result.ends_with("Merhaba"),"{provider:?}");
+        EXPECT_PROVIDER.set(None);
+    }
+}

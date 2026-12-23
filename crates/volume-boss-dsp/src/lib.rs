@@ -1311,6 +1311,7 @@ pub struct Spatial3dEngine {
     lp_a_1ms: f32,
     band_probe_lag: usize,
     base_itd_samples: f32,
+    hrtf_tuning: [i8; 2],
     hrtf_profile: HrtfProfile,
     room_ext: binaural_hrir::RoomExternalizer,
     stereo_side_hrir_l: binaural_hrir::DirectionalHrirFilter,
@@ -1409,6 +1410,7 @@ impl Default for Spatial3dEngine {
             lp_a_1ms: 0.0,
             band_probe_lag: 4,
             base_itd_samples: 12.0,
+            hrtf_tuning: [0; 2],
             hrtf_profile: HrtfProfile::BalancedStudio,
             room_ext: binaural_hrir::RoomExternalizer::default(),
             stereo_side_hrir_l: binaural_hrir::DirectionalHrirFilter::default(),
@@ -1622,9 +1624,9 @@ impl Spatial3dEngine {
             self.cached_stereo_hrtf_key = key;
             let elev_deg = elev.clamp(-1.0, 1.0) * 45.0;
             self.stereo_side_hrir_l
-                .configure(-95.0, elev_deg, sr, self.hrtf_profile);
+                .configure_personal(-95.0, elev_deg, sr, self.hrtf_profile, self.hrtf_tuning);
             self.stereo_side_hrir_r
-                .configure(95.0, elev_deg, sr, self.hrtf_profile);
+                .configure_personal(95.0, elev_deg, sr, self.hrtf_profile, self.hrtf_tuning);
         }
     }
 
@@ -6797,3 +6799,16 @@ fn high_shelf_preserves_dc_and_reaches_requested_nyquist_gain() {
     }
 }
 pub mod vtos;
+
+impl VolumeBossDsp {
+    /// Audio-thread only. Relative to the current profile, in percent.
+    pub fn tune_headphones(&mut self, head: i8, pinna: i8) {
+        let tuning = [head.clamp(-20, 20), pinna.clamp(-30, 30)];
+        let spatial = self.spatial_engine.get_mut();
+        if spatial.hrtf_tuning != tuning {
+            spatial.hrtf_tuning = tuning;
+            spatial.cached_stereo_hrtf_key = u64::MAX;
+        }
+        self.hrir_7_1.get_mut().tune(tuning);
+    }
+}

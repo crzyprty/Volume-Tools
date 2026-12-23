@@ -32,6 +32,8 @@ pub fn requested_gain(hundredths: u16, extended: bool) -> f32 {
 
 pub mod speaker_probe;
 mod meter;
+mod listening;
+pub use listening::Listening;
 mod master;
 pub use meter::{MeterReading, take_meter, measure_peak};
 pub use speaker_probe::{
@@ -46,6 +48,10 @@ mod driver;
 pub use driver::route_diagnostic;
 #[cfg(target_os = "windows")]
 mod live;
+#[cfg(windows)]
+pub use live::diagnostics;
+#[cfg(windows)]
+pub mod spatial;
 #[cfg(target_os = "windows")]
 pub use live::{native_latency, route_running};
 #[cfg(target_os = "windows")]
@@ -102,6 +108,7 @@ pub fn plan_route(endpoints: &[AudioEndpoint]) -> RouteReadiness {
 pub struct RouterDsp {
     engine: NonNull<VolumeBossDsp>,
     speech_mask: SpeechMask,
+    dialogue: listening::Dialogue,
     warmth: WarmTone,
     master: master::Master,
     rate: f32,
@@ -278,6 +285,7 @@ impl RouterDsp {
         Self {
             engine,
             speech_mask: SpeechMask::new(sample_rate),
+            dialogue: listening::Dialogue::new(sample_rate),
             warmth: WarmTone::new(sample_rate),
             master: master::Master::new(f64::from(sample_rate)),
             rate: sample_rate,
@@ -328,6 +336,7 @@ impl RouterDsp {
     fn clear_pending_output(&mut self) {
         self.post_gain = 0.0;
         self.master.reset();
+        self.dialogue = listening::Dialogue::new(self.rate);
         unsafe { volume_boss_dsp_reset(self.engine.as_ptr()) };
         self.audiophile.reset();
         self.warmth.state = Default::default();
@@ -460,6 +469,12 @@ impl RouterDsp {
 
     pub fn set_mask_percent(&mut self, percent: u32) {
         self.speech_mask.target = percent.min(100) as f32 / 100.0 * 0.90;
+    }
+
+    pub fn prepare_listening(&mut self, pcm: &mut [f32], channels: usize, settings: Listening) {
+        // SAFETY: the audio thread owns this engine for the full route.
+        unsafe { self.engine.as_mut().tune_headphones(settings.head_pct, settings.pinna_pct); }
+        self.dialogue.process(pcm, channels, settings);
     }
 
     pub fn set_hrtf_profile(&mut self, profile_id: u32) {

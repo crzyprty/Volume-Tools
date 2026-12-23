@@ -80,6 +80,12 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let result = match args.next().as_deref() {
         Some("--self-test") => self_test(),
+        #[cfg(windows)]
+        Some("--check-effects") => volume_tools_router::diagnostics::system_audio_check().map(|s| println!("{s}")),
+        #[cfg(windows)]
+        Some("--spatial-probe") => volume_tools_router::spatial::probe().map(|s| println!("{s}")),
+        #[cfg(windows)]
+        Some("--benchmark") => volume_tools_router::diagnostics::benchmark().map(|s| println!("{s}")),
         Some("--probe") | None => probe(),
         #[cfg(target_os = "windows")]
         Some("--capture-check") => {
