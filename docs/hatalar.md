@@ -1,6 +1,40 @@
 # Volume Tools hata ve eksik listesi
 
-23 Aralık 2026 · [İncelenen kaynak](https://github.com/crzyprty/Volume-Tools/tree/4d875cd70629c304756bf27750b3082f2b45a125) · [Güncel GitHub kayıtları](https://github.com/crzyprty/Volume-Tools/issues) · [Dolby Atmos karşılaştırması](dolby-atmos.md)
+23 Aralık 2026 · [Yeniden incelenen kaynak](https://github.com/crzyprty/Volume-Tools/tree/v1.3.10) · [Güncel GitHub kayıtları](https://github.com/crzyprty/Volume-Tools/issues) · [Dolby Atmos karşılaştırması](dolby-atmos.md)
+
+## 1.3.10 yeniden inceleme · Açık kayıtlar
+
+**Öncelik sırası** — Önce çok kanallı dublaj çıkışı ve konuşma filtresi, sonra model ile dil denetimleri, ardından arayüz açıklamaları. Bu inceleme uygulamayı değiştirmedi. [#1](https://github.com/crzyprty/Volume-Tools/issues/1) ayrı izleniyor. Windows yine Kod 52, bir etkin stereo aygıt, 48 kHz ve 128 dinamik nesne yuvası bildirdi.
+
+| Öncelik ve kayıt | Kullanıcıya etkisi | Kanıt ve kapanış ölçütü |
+| --- | --- | --- |
+| Yüksek · [#10](https://github.com/crzyprty/Volume-Tools/issues/10) | Windows nesne sesi kapalıysa veya ilk bloktan önce açılamazsa dublaj arka, yükseklik ve LFE dahil tüm PCM kanallarına kopyalanıyor. | [Çıkış yazıcısı](../src/dubbing.rs#L1647-L1709) için 0,25 değerinde tek kare, dört örnek biçiminde 6/6, 8/8 ve 12/12 eş kanal üretti. Kanal maskesine göre yalnız merkez veya ön çift beslenmeli. |
+| Yüksek · [#11](https://github.com/crzyprty/Volume-Tools/issues/11) | 5.1 girişten çok kanallı hoparlöre giderken özgün konuşmayı seçerek kısan filtre atlanıyor. Genel ses azalması ayrı çalışıyor. | [SpeechMask](../crates/volume-tools-router/src/lib.rs#L199-L238) için aşağıdaki deney 6 kanalda sıfır fark verdi. Çevre kanalları ve LFE korunarak merkezde konuşma azaltılmalı. 5.1→stereo yolu önce 8 kanala genişletiliyor ve bu bulgunun dışında. |
+| Yüksek · [#12](https://github.com/crzyprty/Volume-Tools/issues/12) | All models listesinde İngilizce→Çekçe ve İngilizce→Fince paketleri seçilebiliyor ama kaydedilemiyor. | [27 OPUS yönü](../src/dubbing/local_catalog.rs#L38-L68) ve [29 hedef seçeneği](../src/languages.rs#L4-L43) karşılaştırıldı. Bu iki hedef menüde yok. Görünen her paket için geçerli bir dil ve ses birleşimi bulunmalı. |
+| Yüksek · [#13](https://github.com/crzyprty/Volume-Tools/issues/13) | Model kaydedildikten sonra hedef değişince yapılandırma geçersiz kalabiliyor. Test başka bir yönde çeviri yapabiliyor. | [Test ve Save](../src/dubbing.rs#L374-L401) ile [dil değişimi](../src/main.rs#L7675-L7713) farklı denetimler kullanıyor. Örneğin EN→DE paketi açıkken hedef Türkçe yapılırsa canlı çeviri yönü reddeder. Test ise EN→DE kullanır. Uyumsuzluk dil seçilirken gösterilmeli. |
+| Orta · [#14](https://github.com/crzyprty/Volume-Tools/issues/14) | Duck özgün sesi kısıyor. İpucu ve SSS dublaj sesini yükselttiğini söylüyor. Speed ipucu dudak senkronu vaat ediyor. | [Kaydırıcı](../src/main.rs#L5896-L5915) elle 0,75–2,00 kat hız seçtiriyor. [Otomatik hız](../src/dubbing/pipeline.rs#L329-L335) kuyruk gecikmesine göre en fazla 1,28 kata çıkıyor. Dublaj kazancı 1,0. İpuçları ve SSS bu davranışla eşleştirilmeli. |
+
+### Konuşma deneyi
+
+48 kHz'te 12.000 kare, 1 kHz sinüs ve 0,1 tepe seviyesi kullanıldı. Sinyal ya ön sol ve sağa eşit verildi ya da yalnız merkezde tutuldu. [Dialogue](../crates/volume-tools-router/src/listening.rs#L95-L125) yüzde 100 netlik ve 0 dB merkezle, SpeechMask ayrı bir kopyada 0,90 hedefiyle çalıştı. Değerler giriş ve çıkış arasındaki en büyük mutlak örnek farkı. Donanım çıkışı ve konuşma anlaşılırlığı bu deneyin dışında.
+
+| Giriş | Diyalog netliği | Dublaj sırasında özgün konuşmayı azaltma |
+| --- | ---: | ---: |
+| Stereo, ön çift | 0,099684 | 0,089741 |
+| 5.1, yalnız ön çift | 0 | 0 |
+| 5.1, yalnız merkez | 0,099684 | 0 |
+| 7.1, yalnız ön çift | 0 | 0,044871 |
+| 7.1, yalnız merkez | 0,099684 | 0,064614 |
+
+**Diyalog sınırı** — 5.1 veya 7.1 içinde yalnızca ön çifti kullanan stereo içerikte merkez boşsa netlik ayarı etkisiz. Bağımsız merkez kazancının yalnız merkezi etkilemesi amaçlanıyor. Netlik için ayrıca seçilebilir bir stereo konuşma modu değerlendirilebilir. Ortaya yerleştirilmiş müzik de bu işlemden etkilenebilir.
+
+### Çalışanlar ve tamamlanmayanlar
+
+- **Dublaj** — On tanıma modeli, on çeviri paketi ve on ses kısa örneklerde tekrar çalıştı. Türkçe hedefinde hızlı çeviri listesinden M2M100 ve Hy-MT3 kullanılabiliyor. On sabit Supertonic 3 profili menüdeki 29 hedef seçeneğinden 20’sini destekliyor. [Sabit profiller](../src/dubbing/models.rs#L141-L155) genel Auto/Female/Male seçimine göre değişmiyor. Önceki canlı sağlayıcı denemeleri Auto ve Local ile sınırlı. Yedi anahtarlı servis ve özel sunucuda yalnızca yapay yanıt sınandı.
+- **Sistem sesi** — Check effects, yakalanmış 60.960 karede [sabit deneme ayarlarıyla](../crates/volume-tools-router/src/diagnostics.rs#L22-L44) 3D, EQ ve Amp için sırasıyla 0,9229, 0,7234 ve 0,5625 bağıl RMS farkı verdi. Seçili kullanıcı ayarlarının kulaklığa ulaştığı gösterilemedi.
+- **Kulaklık ve nesneler** — Baş ve kulak parametreleri ile sağ/sol denge elle ayarlanıyor. Kişiye ait ölçüm veya kulaklık modeline özel frekans düzeltmesi yok. [Windows akışı](../crates/volume-tools-router/src/spatial.rs) bir dinamik nesne kullanıyor. Dublaj sabit önde, deneme sesi hareketli. [Harita](../src/stage.rs#L689-L759) canlı karışımda dört grubu yönetiyor. Özgün oyun veya film nesneleri ve Atmos kod çözümü sağlanmıyor.
+- **Hoparlör ve gecikme** — 5.1.2 ve 7.1.4 çıkışlarındaki üst kanallar mevcut PCM’den türetiliyor. Fiziksel hoparlör sırası ve uçtan uca gecikme ölçülmedi. 20.000 blokta 10 ms aşımı yok. 3D için tek mantıksal çekirdek kullanımı %3,875, p95 süre 0,4749 ms, ilk DSP tepkisi 1,250 ms.
+- **Dolby karşılaştırması** — [ABX](deneyler-1.3.10.md) ön iki yönden türetilmiş dört saniyelik örneği kullanıyor. Arka, üst ve hareketli kaynaklar, uzun diyaloglar, iki ürünün aynı koşullarda CPU ve gecikme ölçümü ile insan dinleyici puanı bekliyor.
 
 ## 1.3.10 sonuçları
 

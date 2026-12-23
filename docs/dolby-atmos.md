@@ -2,6 +2,8 @@
 
 **23 Aralık 2026 · Windows x64 · 1.3.10**
 
+Sıfırdan mimari açıklama, kod denetimi ve öncelikli geliştirme planı için [kapsamlı teknik rapora](dolby-atmos-kapsamli-rapor.md) bakın. Bu belge ölçüm ve kullanım karşılaştırmasının kısa sürümünü korur.
+
 [1.3.10 ölçümleri ve kör test](deneyler-1.3.10.md) yeni özellikleri ve sınırlarını kapsar. Windows Spatial Audio, uygulamanın ürettiği dublaj için dinamik nesne kabul etti. Dolby Atmos for Headphones açıkken Windows’un iki yönlü darbe yanıtı ile Volume Tools kulaklık filtresi karşılaştırıldı. Seviye farkı, yön algısı veya tercih hakkında tek başına karar verdirmez. Fiziksel 5.1.2 ve 7.1.4 için kanal işleme eklendi. Bu bilgisayarın çıkışı stereo. Aşağıdaki eski tablo ve yol haritası önceki sürümlere ait.
 
 **1.3.9 güncellemesi.** Merkez kanalı panı, hoparlörlerde yükseklik ve yüksek hızlarda kulaklar arası süre düzeltildi. [11 sinyal deneyi](hatalar.md) geçti. [Yeni sürücü](../driver/README.md) derleniyor, ancak Microsoft imzası ve gerçek oynatma doğrulaması bekleniyor. Bu değişiklikler Dolby Atmos akışı çözme veya oyunun bağımsız ses nesnelerine erişim sağlamıyor. Özellikler tablosu ve ilk ölçümler 1.3.8 sürümünü belgeliyor.

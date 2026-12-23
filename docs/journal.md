@@ -2,6 +2,20 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 23 Aralık 2026 · Dolby Atmos kapsamlı teknik raporu
+
+**Amaç** — Kullanıcının isteği üzerine güncel Volume Tools kodunu Dolby Atmos'ın bed, nesne, metadata, renderer ve codec zinciriyle sıfırdan karşılaştırmak. Kod hatalarını, doğrulanmış sınırları ve uygulanabilir geliştirme sırasını tek bir Markdown belgesinde toplamak.
+
+**Değişen dosyalar** — [Kapsamlı rapor](dolby-atmos-kapsamli-rapor.md) eklendi. [Kısa Atmos karşılaştırmasının](dolby-atmos.md) ve [README](../README.md) içindeki bağlantılar güncellendi. Önceden çalışma alanında bulunan `docs/console.md` ve `docs/hatalar.md` değişiklikleri korunuyor.
+
+**İnceleme** — `git status -sb`, `git fetch origin`, `git log -5 --oneline --decorate` ve `git rev-list --left-right --count HEAD...origin/main` ile `9537b5a` ve uzak dal eşitliği kontrol edildi. `rg` ile DSP, router, dublaj, sürücü ve nesne kodu tarandı. GitHub API ile açık kayıtlar ve [51300207380](https://github.com/crzyprty/Volume-Tools/actions/runs/51300207380) koşusunun `qa` ve `release` işlerinin başarılı olduğu kontrol edildi. Dolby ve Microsoft'un resmi teknik belgeleri karşılaştırma için okundu.
+
+**Test sonucu** — `./.agents/qa.ps1 rust` mevcut kabukta `cargo` PATH içinde olmadığı için başlamadan 1 koduyla durdu. Yeni derleme sonucu iddia edilmedi. Rapor, günlüğe alınmış 1.3.10 sonucundaki 449 başarılı, 57 atlanan ve 0 başarısız Rust testini temel alıyor. Bu iş belge değişikliği olduğu için setup yeniden üretilmedi.
+
+**Bulgular** — Canlı Windows nesne yolu tek dinamik nesne ve sabit dublaj konumu kullanıyor. VTOS ve 7.1.4 scene renderer canlı route'a bağlı değil. Çok kanallı dublajın her kanala kopyalanması, SpeechMask'in çok kanallı yolda atlanması, dil kataloğu ve yapılandırma doğrulama ayrışmaları açık kayıtlarla birlikte belgelendi. Dolby bit akışı çözme veya Atmos metadata'sı okuma bulunmadığı açıkça ayrıldı.
+
+**Sıradaki iş** — Önce imzalı sanal aygıt, dublaj kanal bus'ı, çok kanallı konuşma azaltma ve tek kaynaklı dil doğrulaması. Ardından ortak `AudioScene`, çoklu Windows nesnesi, fiziksel 5.1.2/7.1.4 ölçümü ve lisans incelemesi.
+
 ## 23 Aralık 2026 · 1.3.10 dublaj, dinleme profili ve Windows ses ölçümleri
 
 **Yayın doğrulaması** — [Windows testleri ve yayın](https://github.com/crzyprty/Volume-Tools/actions/runs/51300207380) iki işte de başarılı oldu. GitHub API ve git fetch ile [v1.3.10](https://github.com/crzyprty/Volume-Tools/releases/tag/v1.3.10) etiketinin [2a4c8ac](https://github.com/crzyprty/Volume-Tools/commit/2a4c8acf43d82ef8ce5843338df1db654152e186) kaynağına işaret ettiği doğrulandı. Yerel ve uzak Git ağaçları eşleşti. GitHub’dan indirilen 18.455.315 baytlık yükleyicinin sürümü 1.3.10.0. Get-FileHash ile hesaplanan SHA-256 `41633826845FBB9366DB3CBC58C945D88459B1770046F6F57BA87A7174E3CF02` hem GitHub API hem [SHA256SUMS.txt](https://github.com/crzyprty/Volume-Tools/releases/download/v1.3.10/SHA256SUMS.txt) ile eşleşti. Get-AuthenticodeSignature imza bulunmadığını bildirdi. Yayımlanan paket ve aşağıdaki yerel paketler ayrı derlemelerdir. Kurulum çalıştırılmadı.
