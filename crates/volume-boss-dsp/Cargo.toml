@@ -7,3 +7,7 @@ publish = false
 [lib]
 crate-type = ["rlib", "staticlib"]
 
+
+[[test]]
+name = "spatial_regressions"
+path = "../../.agents/spatial-audit.rs"

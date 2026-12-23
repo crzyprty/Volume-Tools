@@ -230,7 +230,7 @@
             <h3 class="card-title">1.1 Core Local-First Architecture (No Account, No Telemetry, No Ads)</h3>
             <div class="card-body">
                 <p>Volume Tools is designed as a local Windows utility. You do <strong>not</strong> need to create or sign into a Volume Tools user account. The application does not contain embedded advertising networks, behavioral tracking pixels, third-party analytics SDKs, or background usage telemetry.</p>
-                <p>All primary signal processing—including system volume amplification (100%–1000%), Amplifier mode, 3D spatialization/HRTF rendering, 3D Audio Studio orbital mixing, the 6-band parametric equalizer, display gamma/color matrix transforms, hardware volume-key interception, and the on-screen corner HUD—executes entirely on your PC in local memory and never transmits raw audio waveforms or screen frames to the developer.</p>
+                <p>All primary signal processing—including system volume amplification (100%–1000%), Amplifier mode, 3D spatialization/HRTF rendering, manual stage adjustments, the 6-band parametric equalizer, display gamma/color matrix transforms, hardware volume-key interception, and the on-screen corner HUD—executes entirely on your PC in local memory and never transmits raw audio waveforms or screen frames to the developer.</p>
             </div>
         </section>
 
@@ -301,17 +301,10 @@
         <h2 id="rules">4. Terms, Operational Rules &amp; Hardware/Hearing Safety</h2>
 
         <section class="card">
-            <h3 class="card-title">4.1 Audio Safety, Speaker Excursion &amp; 1000% Boost Rules</h3>
-            <div class="callout">
-                <strong>Important Hearing &amp; Hardware Notice:</strong> Volume Tools allows extreme real-time amplification above standard Windows 100% levels (up to <code>1000%</code> display scale, and automatic gain above unity) and uses Windows WASAPI <code>RAW</code> stream mode to bypass OEM software limiters and loudness compressors (such as DTS / Realtek APOs) when supported by your sound card.
-            </div>
+            <h3 class="card-title">4.1 Listening safely</h3>
             <div class="card-body">
-                <ul>
-                    <li><strong>Gradual Ramp Rule:</strong> Always start at <code>100%</code> or <code>200%</code> before raising boost to <code>600%–1000%</code>, especially when wearing headphones, in-ear monitors, or connected to studio monitors. Prolonged listening at extreme SPL can permanently damage human hearing.</li>
-                    <li><strong>Speaker &amp; Hardware Responsibility:</strong> Unthrottled <code>1000%</code> drive delivers maximum digital ceiling power (<code>±0.995</code> peak without Windows <code>CAudioLimiter</code> pumping) continuously into your physical audio hardware. Lightweight laptop speakers or small desktop tweeters driven near thermal limits for extended periods may distort or suffer mechanical fatigue; you assume sole responsibility for chosen volume levels and connected hardware.</li>
-                    <li><strong>Anti-Blast Plug/Unplug Safety:</strong> Volume Tools automatically monitors default playback transitions and drops temporary high-gain states on device plug/unplug events where configured so plugging in sensitive headphones does not inherit unsafe speaker levels.</li>
-                    <li><strong>Bluetooth Profile Rule:</strong> Volume Tools prioritizes high-quality stereo profiles (<code>A2DP</code>) and automatically excludes low-fidelity Hands-Free telephony profiles (<code>HFP / HSP AG Audio</code>) as primary music routes unless no stereo profile exists.</li>
-                </ul>
+                <p>Start with low device volume and boost off. Pause playback before connecting headphones or changing outputs. Check the new level before resuming.</p>
+                <p>If you hear distortion or discomfort, stop playback and lower the level. Digital peak protection cannot determine the sound pressure at your ears or the power your speakers can handle.</p>
             </div>
         </section>
 
@@ -319,7 +312,7 @@
             <h3 class="card-title">4.2 General Usage &amp; Compliance Rules</h3>
             <div class="card-body">
                 <ol>
-                    <li><strong>Permitted Personal &amp; Commercial Use:</strong> You may install and use Volume Tools on Windows systems you own or are authorized to manage. You must not reverse-engineer bundled third-party proprietary OEM binaries outside rights granted by their open-source licenses.</li>
+                    <li>Use Volume Tools on systems you are authorized to manage. The app uses the MIT license. Third-party components and downloaded models have their own licenses.</li>
                     <li><strong>Third-Party APIs &amp; Content Rights:</strong> When using external translation keys, neural TTS providers, or live wallpaper URLs, you must comply with each service's acceptable use terms, quota limits, and copyright rules.</li>
                     <li><strong>Custom Endpoint Security Rule:</strong> Custom translation endpoints must use secure <code>HTTPS</code> (or local loopback <code>http://127.0.0.1</code> / <code>localhost</code> for local models like Ollama/LM Studio). Plain unencrypted remote HTTP endpoints are blocked by policy to protect your text and API credentials.</li>
                     <li><strong>Clean Exit &amp; Restoration Rule:</strong> Always exit cleanly via the System Tray <strong>Exit</strong> menu when completely shutting down so Volume Tools restores your original Windows default speaker output, active display color matrices, and Windows hotkey registrations cleanly.</li>
@@ -387,7 +380,7 @@
             </div>
         </section>
 
-        <h2 id="guide-audio">6. Audio Boost, 3D Sound Studio &amp; Equalizer Guide</h2>
+        <h2 id="guide-audio">6. Audio Boost, 3D Sound &amp; Equalizer Guide</h2>
 
         <section class="card">
             <h3 class="card-title">6.1 Audio Engine, Volume Boost (100%–1000%) &amp; Amplifier Mode</h3>
@@ -395,7 +388,7 @@
                 <ul>
                     <li><strong>Master Feature Switches:</strong> Directly below the title bar sit four quick switches: <strong>Volume</strong>, <strong>3D Sound</strong>, <strong>Dubbing</strong>, and <strong>Equalizer</strong>. Turning any switch off cleanly disables that module without interrupting the audio stream. Turning <strong>Volume</strong> off temporarily reverts gain to 100% while remembering your previous boost percentage for when you turn it back on.</li>
                     <li><strong>Volume Card &amp; Direct Input:</strong> Drag the horizontal slider from <code>0%</code> to <code>1000%</code>, click quick preset pills (<code>100%</code>, <code>200%</code>, <code>400%</code>, <code>600%</code>, <code>800%</code>, <code>1000%</code>), or click the large gold numeric readout to type an exact percentage (press <code>Enter</code> to apply or <code>Esc</code> to revert).</li>
-                    <li><strong>Amp</strong> controls restoration. Digital gain at 1000% ramps to a +100 dB target before linked peak protection, with Amp on or off. Lower the volume before starting playback.</li>
+                    <li><strong>Amp controls restoration.</strong> At 1000%, the digital gain target can reach +100 dB before linked peak protection, with Amp on or off. The target does not predict the loudness at your ears.</li>
                     <li><strong>Reset Button:</strong> Immediately resets volume to <code>100%</code>, clears temporary errors, and restarts/rebinds the virtual audio router to your active physical speaker or headphones.</li>
                     <li><strong>Hardware Volume Keys &amp; Corner OSD:</strong> When Volume Tools is active, your keyboard's physical <strong>Volume Up</strong> / <strong>Volume Down</strong> keys handle Windows native <code>0%–100%</code> smoothly and seamlessly step through <code>100%–1000%</code> boost in <code>25%</code> increments while showing a clean top-right OSD indicator.</li>
                 </ul>
@@ -403,12 +396,12 @@
         </section>
 
         <section class="card">
-            <h3 class="card-title">6.2 3D Sound Card &amp; Multi-Track 3D Audio Studio</h3>
+            <h3 class="card-title">6.2 Using the 3D map</h3>
             <div class="card-body">
+                <p>System-wide boost, 3D and EQ require a working Volume Tools virtual output. This installer does not install the driver. When the route is inactive, the map saves settings without processing system audio. Live Dubbing can use separate Windows process capture on supported systems.</p>
                 <ul>
-                    <li><strong>3D Sound</strong> &mdash; Off in the menus leaves the built-in binaural renderer active. Motion Off keeps the image stationary. Use the main switch to disable processing. When the system route is unavailable, use Play audio file to compare the original and spatial sound directly on your physical device.</li>
-                <li><strong>System audio</strong> requires the Volume Tools virtual output. Dubbing uses independent Windows process capture on supported systems.</li>
-                    <li><strong>3D Studio (Orbit Stage):</strong> Click <strong>Studio</strong> on the 3D Sound card to open the full orbital soundstage editor where you can position virtual stems/channels (Vocals, Bass, Instruments, Surrounds) in 360° X/Y azimuth and Z elevation, switch presets, or enable automatic dynamic orbit motion.</li>
+                    <li>Use the main 3D Sound switch to enable or disable spatial processing. Motion Off stops movement. Other menu choices can leave the base renderer active.</li>
+                    <li>Drag a point on the map to move a sound group. Use the gear in the upper-right corner for custom 3D settings. Groups affect frequency bands and channels within the mix. They cannot isolate individual performers.</li>
                 </ul>
             </div>
         </section>
@@ -460,8 +453,8 @@
             <h3 class="card-title">9.1 Quick Fixes &amp; Developer Support</h3>
             <div class="card-body">
                 <ul>
-                    <li><strong>No Sound or Low Boost After Plugging Devices:</strong> Click <strong>Reset</strong> inside the Volume card so the router re-binds <code>Volume Tools</code> virtual output to your current speakers/headphones with WASAPI <code>RAW</code> APO bypass active.</li>
-                    <li><strong>Output quality</strong> &mdash; Shared WASAPI is preferred. Start with Amp and EQ off at a moderate volume. Very high digital gain can amplify recording noise and activate peak protection.</li>
+                    <li><strong>No system audio</strong> — Check the Amp panel and Windows Device Manager. Code 52 means Windows blocked the driver signature. Use a physical output for normal playback while waiting for a signed driver. Reset cannot resolve a signature error.</li>
+                    <li><strong>Output mode</strong> — Shared WASAPI is tried first by default. RAW can be requested explicitly or used as a fallback if supported. Check the active mode in the Amp panel.</li>
                     <li><strong>Speech models:</strong> Setup includes Silero VAD. Update downloads and verifies the appropriate speech models from Hugging Face. See Settings for progress. Auto (online) requires internet access for translation.</li>
                     <li><strong>Need Help or Found a Bug?</strong> Contact the developer directly with your Windows version and any details from <code>%PROGRAMDATA%\Volume Tools\engine_log.txt</code>:</li>
                 </ul>

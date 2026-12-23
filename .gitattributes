@@ -1,0 +1,2 @@
+driver/sysvad-local.patch text eol=lf -whitespace
+driver/package/*.inf binary

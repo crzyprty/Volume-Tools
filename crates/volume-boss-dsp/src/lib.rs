@@ -781,6 +781,9 @@ pub struct StageBandCoords {
     pub air: Option<(f32, f32)>,
 }
 
+// An absent pair always emits FF. 0F (one absent axis) is otherwise unreachable.
+const ALL_BANDS_FRONT_LEFT: u32 = 0x0000_000f;
+
 /// Packs 4-band 3D stage coordinates into one atomic `u32` (4 bits per axis, `0xF` = unset).
 pub fn pack_stage_3d_bands(coords: StageBandCoords) -> u32 {
     let pack_pair = |pair: Option<(f32, f32)>| -> u32 {
@@ -789,10 +792,11 @@ pub fn pack_stage_3d_bands(coords: StageBandCoords) -> u32 {
             Some((x, y)) => encode_band_coord(Some(x)) | (encode_band_coord(Some(y)) << 4),
         }
     };
-    pack_pair(coords.bass)
+    let bits = pack_pair(coords.bass)
         | (pack_pair(coords.vocal) << 8)
         | (pack_pair(coords.inst) << 16)
-        | (pack_pair(coords.air) << 24)
+        | (pack_pair(coords.air) << 24);
+    if bits == 0 { ALL_BANDS_FRONT_LEFT } else { bits }
 }
 
 /// Unpacks 4-band 3D stage coordinates from [`pack_stage_3d_bands`].
@@ -800,6 +804,7 @@ pub fn unpack_stage_3d_bands(packed: u32) -> StageBandCoords {
     if packed == 0 {
         return StageBandCoords::default();
     }
+    let packed = if packed == ALL_BANDS_FRONT_LEFT { 0 } else { packed };
     let unpack_pair = |byte: u32| -> Option<(f32, f32)> {
         let x = decode_band_coord(byte & 0xF)?;
         let y = decode_band_coord((byte >> 4) & 0xF)?;
@@ -1313,6 +1318,7 @@ pub struct Spatial3dEngine {
     cached_stereo_hrtf_key: u64,
     discrete_surround_env: f32,
     surround_mix: f32,
+    center_pan: f32,
     upmix_bass_lp: f32,
     upmix_side_lp: f32,
     upmix_width: f32,
@@ -1410,6 +1416,7 @@ impl Default for Spatial3dEngine {
             cached_stereo_hrtf_key: u64::MAX,
             discrete_surround_env: 0.0,
             surround_mix: 0.0,
+            center_pan: 0.0,
             upmix_bass_lp: 0.0,
             upmix_side_lp: 0.0,
             upmix_width: 1.0,
@@ -1735,6 +1742,7 @@ impl Spatial3dEngine {
         self.stereo_side_hrir_r.reset();
         self.discrete_surround_env = 0.0;
         self.surround_mix = 0.0;
+        self.center_pan = 0.0;
         self.upmix_bass_lp = 0.0;
         self.upmix_side_lp = 0.0;
         self.upmix_width = 1.0;
@@ -1904,7 +1912,11 @@ impl Spatial3dEngine {
         let l=(mid+side*spread)*(1.-pan).sqrt();
         let r=(mid-side*spread)*(1.+pan).sqrt();
         let center=if self.stage_only {0.}else{0.23*profile.vocal_focus_gain};
-        let elev=self.elevation_pct.map_or(default_elev,|v|v as f32/100.);
+        let elev = if manual {
+            self.active_stage_global_elevation() + self.elevation_pct.map_or(0., |v| v as f32 / 100.)
+        } else {
+            self.elevation_pct.map_or(default_elev, |v| v as f32 / 100.)
+        };
         self.ensure_elev_coeffs((height+elev+lift/90.).clamp(-1.,1.),sr);
         let (l,r)=self.apply_elevation_hrtf(l,r);
         let front=(1.-back*back).sqrt();
@@ -3847,6 +3859,11 @@ fn process_7_1_to_stereo_block(
             || spatial_engine.stage_bands.inst.is_some()
             || spatial_engine.stage_bands.air.is_some());
 
+    let center_pan_target = if has_manual_bands {
+        spatial_engine.stage_bands.vocal.map_or(0., |(x, _)| x)
+    } else {
+        0.
+    };
     if has_manual_bands {
         let elev_bits = pack_stage_3d_band_elevs(spatial_engine.stage_band_elevs) as u64;
         let bands_key = (pack_stage_3d_bands(spatial_engine.stage_bands) as u64)
@@ -4203,7 +4220,8 @@ fn process_7_1_to_stereo_block(
             } else {
                 (spatial_engine.wet_mix - step).max(0.0)
             };
-            let (mut bin_l, mut bin_r) = hrir_7_1.process_frame_7_1(
+            spatial_engine.center_pan += smooth_a * (center_pan_target - spatial_engine.center_pan);
+            let (mut bin_l, mut bin_r) = hrir_7_1.process_with_center_pan(
                 &frame8,
                 BinauralRenderParams {
                     sample_rate,
@@ -4214,6 +4232,7 @@ fn process_7_1_to_stereo_block(
                     vocal_gain,
                     surround_gain,
                 },
+                spatial_engine.center_pan * discrete_mix,
             );
             spatial_engine.ensure_elev_coeffs(eff_elev, sample_rate);
             (bin_l, bin_r) = spatial_engine.apply_elevation_hrtf(bin_l, bin_r);

@@ -328,6 +328,9 @@ impl AudioProcessor for AudiophileEngine {
             self.config.bandwidth_extension
         };
 
+        // Worker output can cover only part of the block. Report whether any
+        // frame used it, even when the final frame fell back to pure DSP.
+        let mut neural_active = false;
         let mut output_peak = 0.0_f64;
         for frame in samples.as_chunks_mut::<2>().0 {
             let input = StereoSample {
@@ -370,12 +373,14 @@ impl AudioProcessor for AudiophileEngine {
             let neural_enhanced = if self.config.neural_mode == NeuralMode::PureDsp {
                 extended
             } else {
-                self.neural_bridge.process_sample(
+                let enhanced = self.neural_bridge.process_sample(
                     self.neural_worker.as_mut(),
                     extended,
                     metrics,
                     neural_mix,
-                )
+                );
+                neural_active |= self.neural_bridge.is_neural_active();
+                enhanced
             };
 
             let (_, _, _) = self.loudness_matcher.observe(input, neural_enhanced);
@@ -399,7 +404,7 @@ impl AudioProcessor for AudiophileEngine {
             },
             input_lufs: self.loudness_matcher.input_lufs(),
             output_lufs: self.loudness_matcher.output_lufs(),
-            neural_active: self.neural_bridge.is_neural_active(),
+            neural_active,
             repaired_clip_runs: self.declipper.repaired_runs(),
             latency_frames: self.latency_frames(),
             processed_frames: samples.len() / 2,
@@ -532,8 +537,8 @@ mod tests {
             ..EngineConfig::default()
         };
         let mut engine = AudiophileEngine::new_with_worker(config, Some(worker)).unwrap();
-        let mut saw_neural = false;
-        for block_idx in 0..16 {
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        for block_idx in 0.. {
             let mut block = vec![0.0_f32; 480 * 2];
             for i in 0..480 {
                 let t = (block_idx * 480 + i) as f64 / 48_000.0;
@@ -542,14 +547,15 @@ mod tests {
                 block[i * 2 + 1] = s;
             }
             let report = engine.process_interleaved(&mut block, 2);
+            assert!(block.iter().all(|sample| sample.is_finite()));
             if report.neural_active {
-                saw_neural = true;
+                break;
             }
+            assert!(std::time::Instant::now() < deadline, "neural overlap-add worker did not become active");
             std::thread::sleep(Duration::from_millis(2));
         }
-        assert!(
-            saw_neural,
-            "neural overlap-add worker did not become active"
-        );
+        engine.attach_neural_worker(None);
+        let fallback = engine.process_interleaved(&mut [0.1; 960], 2);
+        assert!(!fallback.neural_active && fallback.output_peak.is_finite());
     }
 }

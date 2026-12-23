@@ -117,7 +117,11 @@ pub(super) fn discover(en: &DeviceEnumerator) -> Result<Vec<(String, String)>, S
         .get_device_collection(Direction::Render)
         .map_err(|e| e.to_string())?;
     Ok(physical_outputs(devices.into_iter().flatten().filter_map(
-        |d| Some((d.get_id().ok()?, d.get_friendlyname().ok()?)),
+        |d| {
+            let id = d.get_id().ok()?;
+            let name = d.get_friendlyname().ok()?;
+            (!super::live::virtual_or_reserved(&id, &name)).then_some((id, name))
+        },
     )))
 }
 

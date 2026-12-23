@@ -41,6 +41,10 @@ pub use speaker_probe::{
 };
 
 #[cfg(target_os = "windows")]
+mod driver;
+#[cfg(target_os = "windows")]
+pub use driver::route_diagnostic;
+#[cfg(target_os = "windows")]
 mod live;
 #[cfg(target_os = "windows")]
 pub use live::{native_latency, route_running};
@@ -732,9 +736,7 @@ pub fn enumerate_render_endpoints() -> Result<Vec<AudioEndpoint>, String> {
         .get_device_collection(Direction::Render)
         .map_err(|error| format!("render endpoint enumeration failed: {error}"))?;
 
-    let configured_virtual_id = std::env::var("VOLUME_TOOLS_VIRTUAL_ENDPOINT_ID")
-        .ok()
-        .or_else(|| live::virtual_endpoint_id().ok());
+    let configured_virtual_id = live::virtual_endpoint_id().ok();
 
     let mut endpoints = Vec::new();
     for result in &collection {
@@ -745,8 +747,10 @@ pub fn enumerate_render_endpoints() -> Result<Vec<AudioEndpoint>, String> {
             continue;
         };
         let name = device.get_friendlyname().unwrap_or_default();
-        let is_virt = configured_virtual_id.as_deref() == Some(id.as_str())
-            || live::is_volume_tools_virtual_endpoint(&name);
+        let is_virt = configured_virtual_id.as_deref() == Some(id.as_str());
+        if !is_virt && live::virtual_or_reserved(&id, &name) {
+            continue;
+        }
         endpoints.push(AudioEndpoint {
             is_default: default_id.as_deref() == Some(id.as_str()),
             is_virtual: is_virt,

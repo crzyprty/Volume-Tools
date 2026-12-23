@@ -9,6 +9,11 @@ name = "conf"
 path = "src/main.rs"
 test = false
 
+# Test driver selection without launching the elevated configurator.
+[[test]]
+name = "driver_identity"
+path = "src/driver.rs"
+
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
-windows = { version = "0.62.2", features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_LibraryLoader"] }
+windows = { version = "0.62.2", features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_LibraryLoader"] }

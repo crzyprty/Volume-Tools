@@ -63,10 +63,12 @@ fn probe() -> Result<(), String> {
             "Route ready: virtual capture={} -> physical render={}",
             plan.capture_endpoint_id, plan.render_endpoint_id
         ),
-        RouteReadiness::VirtualDriverMissing => println!(
-            "Route blocked: signed '{}' driver is not installed.",
-            volume_tools_router::VIRTUAL_ENDPOINT_NAME
-        ),
+        RouteReadiness::VirtualDriverMissing => {
+            #[cfg(windows)]
+            println!("Route blocked: {}", volume_tools_router::route_diagnostic());
+            #[cfg(not(windows))]
+            println!("Route blocked: Windows audio is unavailable.");
+        }
         RouteReadiness::PhysicalOutputMissing => {
             println!("Route blocked: no safe physical output is available.")
         }

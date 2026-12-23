@@ -3,7 +3,7 @@ param([string]$Filter = '')
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
-    # Bu deneyler ses aygıtı açmaz. Uygulamanın normal testlerinden ayrı çalışır.
+    # Bu deneyler ses aygıtı açmaz. Aynı dosya Cargo testlerine de dahildir.
     $dir = 'target/spatial-audit'
     $null = New-Item -ItemType Directory -Force -Path $dir
     $lib = "$dir/libvolume_boss_dsp.rlib"

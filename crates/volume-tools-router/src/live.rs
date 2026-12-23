@@ -20,6 +20,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PCWSTR};
 
 use crate::RouterDsp;
+use crate::driver::{self, Adapter};
 
 const CONTROL_MAGIC: u32 = 0x5642_4F53;
 const CONTROL_ABI: u32 = 8;
@@ -563,8 +564,8 @@ fn open_loopback_capture_client(
         .ok();
     let default_is_virtual = default_render
         .as_ref()
-        .and_then(|d| d.get_friendlyname().ok())
-        .is_some_and(|name| is_volume_tools_virtual_endpoint(&name));
+        .and_then(|d| d.get_id().ok())
+        .is_some_and(|id| matches!(driver::endpoint(&id), Adapter::Native | Adapter::Legacy));
 
     if default_is_virtual && let Ok(vdev) = find_virtual_device(enumerator) {
         let client = initialize_polling_loopback(&vdev, format)?;
@@ -956,7 +957,7 @@ fn remember_physical_endpoint(endpoint_id: &str) {
         && let Ok(dev) = enumerator.get_device(endpoint_id)
     {
         let name = dev.get_friendlyname().unwrap_or_default();
-        if is_any_virtual_endpoint(&name) {
+        if virtual_or_reserved(endpoint_id, &name) {
             return;
         }
     }
@@ -985,7 +986,8 @@ pub fn is_voice_profile(name: &str) -> bool {
     .any(|marker| name.contains(marker))
 }
 
-pub fn is_volume_tools_virtual_endpoint(name: &str) -> bool {
+// A display name can exclude a device from physical playback, never authorize capture.
+fn reserved_virtual_name(name: &str) -> bool {
     let name = name.trim().to_ascii_lowercase();
     name.contains("volume tools")
         || name.contains("virtual audio device (wdm) - tablet sample")
@@ -1014,7 +1016,11 @@ pub fn is_third_party_virtual_endpoint(name: &str) -> bool {
 }
 
 pub fn is_any_virtual_endpoint(name: &str) -> bool {
-    is_volume_tools_virtual_endpoint(name) || is_third_party_virtual_endpoint(name)
+    reserved_virtual_name(name) || is_third_party_virtual_endpoint(name)
+}
+
+pub(super) fn virtual_or_reserved(id: &str, name: &str) -> bool {
+    is_any_virtual_endpoint(name) || driver::endpoint(id) != Adapter::Other
 }
 
 #[allow(dead_code)]
@@ -1074,22 +1080,26 @@ static ROUTE_RUNNING: AtomicBool = AtomicBool::new(false);
 pub fn route_running() -> bool { ROUTE_RUNNING.load(Ordering::Acquire) }
 
 fn find_virtual_device(enumerator: &DeviceEnumerator) -> Result<Device, String> {
-    if let Ok(id) = std::env::var("VOLUME_TOOLS_VIRTUAL_ENDPOINT_ID") {
-        let device=enumerator.get_device(&id).map_err(|e| format!("Configured output unavailable: {e}"))?;
-        if !device.get_friendlyname().is_ok_and(|n|is_volume_tools_virtual_endpoint(&n)) {
-            return Err("Expected the Volume Tools virtual output".into());
-        }
-        return Ok(device);
-    }
+    let configured = std::env::var("VOLUME_TOOLS_VIRTUAL_ENDPOINT_ID").ok();
     let collection = enumerator
         .get_device_collection(Direction::Render)
         .map_err(|error| format!("render enumeration failed: {error}"))?;
+    let mut legacy = None;
     for device in (&collection).into_iter().flatten() {
-        if device.get_friendlyname().is_ok_and(|name| is_volume_tools_virtual_endpoint(&name)) {
-            return Ok(device);
+        let Ok(id) = device.get_id() else { continue };
+        if configured.as_ref().is_some_and(|wanted| wanted != &id) {
+            continue;
+        }
+        match driver::endpoint(&id) {
+            Adapter::Native => return Ok(device),
+            Adapter::Legacy if legacy.is_none() => legacy = Some(device),
+            _ => {}
         }
     }
-    Err("Volume Tools virtual output unavailable".to_owned())
+    legacy.ok_or_else(|| {
+        driver::refresh_problem();
+        driver::route_diagnostic()
+    })
 }
 
 pub(crate) fn virtual_endpoint_id() -> Result<String, String> {
@@ -1509,13 +1519,8 @@ fn selected_virtual_output(enumerator: &DeviceEnumerator) -> Result<Option<Strin
         .get_default_device_for_role(Direction::Render, Role::Multimedia)
         .map_err(|error| error.to_string())?;
     let id = device.get_id().map_err(|error| error.to_string())?;
-    let selected = match std::env::var("VOLUME_TOOLS_VIRTUAL_ENDPOINT_ID") {
-        Ok(configured) => id == configured,
-        Err(_) => {
-            let name=device.get_friendlyname().map_err(|error|error.to_string())?;
-            is_volume_tools_virtual_endpoint(&name)
-        }
-    };
+    let selected = matches!(driver::endpoint(&id), Adapter::Native | Adapter::Legacy)
+        && std::env::var("VOLUME_TOOLS_VIRTUAL_ENDPOINT_ID").map_or(true, |wanted| wanted == id);
     Ok(selected.then_some(id))
 }
 
@@ -1606,7 +1611,7 @@ fn run_live_route_until_switch(
     let name = physical_device
         .get_friendlyname()
         .map_err(|error| error.to_string())?;
-    if is_any_virtual_endpoint(&name) {
+    if virtual_or_reserved(physical_endpoint_id, &name) {
         return Err("Select a physical output for playback.".into());
     }
 
@@ -1860,7 +1865,7 @@ fn run_live_route_until_switch(
                             && cur_default_id != current_virtual
                         {
                             let cur_name = cur_default.get_friendlyname().unwrap_or_default();
-                            if !is_any_virtual_endpoint(&cur_name) && cur_default_id != current_physical {
+                            if !virtual_or_reserved(&cur_default_id, &cur_name) && cur_default_id != current_physical {
                                 // Windows may promote the speakers on disconnect.
                                 // speakers. Preserve a missing manual choice for replug.
                                 if let Some(preferred) = crate::outputs::chosen()
@@ -2576,10 +2581,10 @@ mod endpoint_tests {
 
     #[test]
     fn route_requires_our_own_virtual_output() {
-        assert!(super::is_volume_tools_virtual_endpoint("Speakers (Volume Tools)"));
-        for name in ["CABLE Input (VB-Audio Virtual Cable)", "Speakers (Realtek)", "Other virtual audio"] {
-            assert!(!super::is_volume_tools_virtual_endpoint(name));
+        for name in ["Speakers (Volume Tools)", "Speakers (Other SysVAD)", "CABLE Input (VB-Audio Virtual Cable)"] {
+            assert!(super::is_any_virtual_endpoint(name));
         }
+        assert!(!super::is_any_virtual_endpoint("Speakers (Realtek)"));
     }
 
     #[test]

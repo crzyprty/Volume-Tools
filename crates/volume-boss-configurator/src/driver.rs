@@ -3,15 +3,14 @@ use std::mem::size_of;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use windows::Win32::Devices::DeviceAndDriverInstallation::*;
+use windows::Win32::Devices::Properties::*;
+use windows::Win32::Foundation::DEVPROPKEY;
 use windows::Win32::Foundation::ERROR_NO_MORE_ITEMS;
 use windows::core::{BOOL, GUID, PCWSTR, w};
-use winreg::RegKey;
-use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE};
 
-const HARDWARE_ID: &str = r"Root\sysvad_ComponentizedAudioSample";
+const HARDWARE_ID: &str = r"Root\AllTools_VolumeToolsAudio";
 const DEVICE_NAME: &str = "Volume Tools";
-const ENDPOINT_NAME_PROPERTY: &str = "{b3f8fa53-0004-438e-9003-51a46e139bfc},6";
-const LEGACY_ENDPOINT_NAME: &str = "Virtual Audio Device (WDM) - Tablet Sample";
+const REVIEWED_INF: &[u8] = include_bytes!("../../../driver/package/VolumeToolsAudio.inf");
 const MEDIA_CLASS: GUID = GUID::from_u128(0x4d36e96c_e325_11ce_bfc1_08002be10318);
 
 struct DeviceSet(HDEVINFO);
@@ -39,7 +38,38 @@ fn owns_hardware_id(bytes: &[u8]) -> bool {
         .collect();
     words
         .split(|word| *word == 0)
-        .any(|part| String::from_utf16_lossy(part).eq_ignore_ascii_case(HARDWARE_ID))
+        .next()
+        .is_some_and(|id| String::from_utf16_lossy(id).eq_ignore_ascii_case(HARDWARE_ID))
+}
+
+fn string_property(dev: u32, key: &DEVPROPKEY) -> Option<String> {
+    let mut data = [0u16; 512];
+    let mut bytes = std::mem::size_of_val(&data) as u32;
+    let mut kind = DEVPROP_TYPE_EMPTY;
+    // SAFETY: the buffer is aligned and CM receives its capacity in bytes.
+    let result = unsafe {
+        CM_Get_DevNode_PropertyW(
+            dev,
+            key,
+            &mut kind,
+            Some(data.as_mut_ptr().cast()),
+            &mut bytes,
+            0,
+        )
+    };
+    if result != CR_SUCCESS || kind != DEVPROP_TYPE_STRING || bytes % 2 != 0 {
+        return None;
+    }
+    let raw = data.get(..bytes as usize / 2)?.strip_suffix(&[0])?;
+    String::from_utf16(raw).ok()
+}
+
+fn published_inf_name(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    lower
+        .strip_prefix("oem")
+        .and_then(|name| name.strip_suffix(".inf"))
+        .is_some_and(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()))
 }
 
 fn set_friendly_name(set: HDEVINFO, data: &mut SP_DEVINFO_DATA) -> windows::core::Result<()> {
@@ -49,49 +79,6 @@ fn set_friendly_name(set: HDEVINFO, data: &mut SP_DEVINFO_DATA) -> windows::core
         .flat_map(u16::to_le_bytes)
         .collect();
     unsafe { SetupDiSetDeviceRegistryPropertyW(set, data, SPDRP_FRIENDLYNAME, Some(&value)) }
-}
-
-fn rename_audio_endpoints() -> io::Result<usize> {
-    let machine = RegKey::predef(HKEY_LOCAL_MACHINE);
-    let render = machine.open_subkey_with_flags(
-        r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render",
-        KEY_READ,
-    )?;
-    let mut renamed = 0;
-    for endpoint in render.enum_keys().flatten() {
-        let path = format!(r"{endpoint}\Properties");
-        let Ok(properties) = render.open_subkey_with_flags(path, KEY_READ | KEY_SET_VALUE) else {
-            continue;
-        };
-        let current = properties
-            .get_value::<String, _>(ENDPOINT_NAME_PROPERTY)
-            .unwrap_or_default();
-        if current.eq_ignore_ascii_case(LEGACY_ENDPOINT_NAME)
-            || current.eq_ignore_ascii_case(DEVICE_NAME)
-        {
-            properties.set_value(ENDPOINT_NAME_PROPERTY, &DEVICE_NAME)?;
-            let _ = properties.set_value("{a45c254e-df1c-4efd-8020-67d146a850e0},2", &"Speakers");
-            let _ = properties.set_value(
-                "{a45c254e-df1c-4efd-8020-67d146a850e0},14",
-                &"Speakers (Volume Tools)",
-            );
-            renamed += 1;
-        }
-    }
-    Ok(renamed)
-}
-
-fn disable_test_tone_generator() {
-    let machine = RegKey::predef(HKEY_LOCAL_MACHINE);
-    let subkeys = [
-        r"SYSTEM\CurrentControlSet\Services\sysvad_componentizedaudiosample",
-        r"SYSTEM\CurrentControlSet\Services\sysvad_componentizedaudiosample\Parameters",
-    ];
-    for subkey in subkeys {
-        if let Ok((key, _)) = machine.create_subkey(subkey) {
-            let _ = key.set_value("DisableToneGenerator", &1u32);
-        }
-    }
 }
 
 fn existing_devices(
@@ -172,6 +159,19 @@ pub fn install(inf: &Path) -> io::Result<bool> {
         ));
     }
     let inf = std::path::absolute(inf)?;
+    if !inf
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("VolumeToolsAudio.inf"))
+        || std::fs::read(&inf)? != REVIEWED_INF
+        || !inf.with_extension("cat").is_file()
+        || !inf.with_extension("sys").is_file()
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unrecognized or incomplete Volume Tools driver package",
+        ));
+    }
+    let hardware = windows::core::HSTRING::from(HARDWARE_ID);
     let inf_wide: Vec<u16> = inf.as_os_str().encode_wide().chain([0]).collect();
     let (existing, devices) = existing_devices(DIGCF_PRESENT).map_err(io::Error::other)?;
     let mut created = None;
@@ -209,7 +209,7 @@ pub fn install(inf: &Path) -> io::Result<bool> {
     let result = unsafe {
         UpdateDriverForPlugAndPlayDevicesW(
             None,
-            w!("Root\\sysvad_ComponentizedAudioSample"),
+            &hardware,
             PCWSTR(inf_wide.as_ptr()),
             INSTALLFLAG_NONINTERACTIVE,
             Some(&mut reboot),
@@ -226,7 +226,6 @@ pub fn install(inf: &Path) -> io::Result<bool> {
             "virtual driver installation failed: {error}"
         )));
     }
-    disable_test_tone_generator();
     let (renamed_set, mut renamed_devices) =
         existing_devices(DIGCF_PRESENT).map_err(io::Error::other)?;
     let mut needs_reboot = reboot.as_bool();
@@ -241,27 +240,42 @@ pub fn install(inf: &Path) -> io::Result<bool> {
             needs_reboot |= verify_device_started(renamed_set.0, data)?;
         }
     }
-    if needs_reboot {
-        return Ok(true);
-    }
-    // The signed sample driver owns its endpoint string. Override only the exact
-    // legacy endpoint property after installation, without modifying the signed INF/CAT.
-    for _ in 0..10 {
-        if rename_audio_endpoints().unwrap_or(0) > 0 {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
     drop(existing);
-    Ok(false)
+    Ok(needs_reboot)
 }
 
 pub fn remove_devices() -> io::Result<()> {
     let (set, devices) =
         existing_devices(SETUP_DI_GET_CLASS_DEVS_FLAGS(0)).map_err(io::Error::other)?;
+    let mut packages = std::collections::BTreeSet::new();
     for data in devices {
+        let dev = data.DevInst;
+        if !string_property(dev, &DEVPKEY_Device_DriverProvider)
+            .is_some_and(|v| v.eq_ignore_ascii_case("All Tools"))
+            || !string_property(dev, &DEVPKEY_Device_Service)
+                .is_some_and(|v| v.eq_ignore_ascii_case("VolumeToolsAudio"))
+        {
+            continue;
+        }
+        // Collect only the package bound to this verified node, never parse a
+        // localized listing of unrelated devices or force-remove an in-use INF.
+        if let Some(name) = string_property(dev, &DEVPKEY_Device_DriverInfPath)
+            .filter(|name| published_inf_name(name))
+        {
+            packages.insert(name.to_ascii_lowercase());
+        }
         unsafe { SetupDiCallClassInstaller(DIF_REMOVE, set.0, Some(&data)) }
             .map_err(io::Error::other)?;
+    }
+    for name in packages {
+        let status = std::process::Command::new("pnputil.exe")
+            .args(["/delete-driver", &name])
+            .status()?;
+        if !status.success() && status.code() != Some(3010) {
+            return Err(io::Error::other(format!(
+                "Windows retained driver package {name}"
+            )));
+        }
     }
     Ok(())
 }
@@ -277,12 +291,44 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert!(owns_hardware_id(&encoded(
-            "other\0ROOT\\SYSVAD_COMPONENTIZEDAUDIOSAMPLE\0\0"
+            "ROOT\\ALLTOOLS_VOLUMETOOLSAUDIO\0other\0\0"
         )));
         assert!(!owns_hardware_id(&encoded(
-            "Root\\sysvad_ComponentizedAudioSample_Other\0\0"
+            "Root\\sysvad_ComponentizedAudioSample\0\0"
         )));
         assert!(!owns_hardware_id(&encoded("HDAUDIO\\Realtek\0\0")));
         assert!(!owns_hardware_id(&[]));
+        assert!(!owns_hardware_id(&encoded(
+            "other\0Root\\AllTools_VolumeToolsAudio\0\0"
+        )));
+    }
+
+    #[test]
+    fn only_published_inf_basenames_can_be_removed() {
+        assert!(published_inf_name("OEM48.INF"));
+        for invalid in [
+            "oem.inf",
+            "../oem7.inf",
+            "oem9.inf /force",
+            "componentizedaudiosample.inf",
+        ] {
+            assert!(!published_inf_name(invalid));
+        }
+    }
+
+    #[test]
+    fn reviewed_package_matches_driver_identity() {
+        let words: Vec<_> = REVIEWED_INF
+            .chunks_exact(2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .collect();
+        let inf = String::from_utf16(&words).unwrap();
+        assert!(
+            inf.lines()
+                .any(|s| s == format!("%Device%=VolumeTools,{HARDWARE_ID}"))
+        );
+        assert!(inf.contains("AddService=VolumeToolsAudio,"));
+        assert!(inf.contains("CatalogFile=VolumeToolsAudio.cat"));
+        assert!(!inf.contains("sysvad_ComponentizedAudioSample"));
     }
 }

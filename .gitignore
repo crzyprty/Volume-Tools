@@ -27,6 +27,7 @@ test-results/
 *.sys
 *.dll
 *.cat
+*.cab
 *.exe
 *.onnx
 *.safetensors

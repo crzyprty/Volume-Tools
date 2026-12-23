@@ -78,6 +78,9 @@ pub fn render_object_to_bed_7_1_4(
     if output.len() != mono.len() * SPATIAL_BED_7_1_4_CHANNELS {
         return Err("object and bed frame counts do not match");
     }
+    if !metadata.size.is_finite() {
+        return Err("non-finite object size");
+    }
     let position = metadata.position.normalized();
     let size = metadata.size.clamp(0.0, 1.0);
     let gain = if metadata.gain.is_finite() {
@@ -99,11 +102,18 @@ pub fn render_object_to_bed_7_1_4(
         weights[index] = focused + diffuse;
         energy += weights[index] * weights[index];
     }
-    let normalization = if energy > 1.0e-8 {
-        gain / energy.sqrt()
-    } else {
-        0.0
-    };
+    // There are no floor speakers in this layout. Near the nadir, smoothly
+    // distribute the point among the seven ear-level speakers, never LFE.
+    if position.z < 0. && energy < 1.0e-4 {
+        let spread = 0.01 - energy.sqrt();
+        for (i, weight) in weights[..8].iter_mut().enumerate() {
+            if i != 3 {
+                *weight += spread;
+            }
+        }
+        energy = weights.iter().map(|x| x * x).sum();
+    }
+    let normalization = gain / energy.sqrt().max(1.0e-9);
     for (frame, &sample) in output
         .as_chunks_mut::<SPATIAL_BED_7_1_4_CHANNELS>()
         .0
@@ -127,20 +137,26 @@ pub fn render_scene_to_bed_7_1_4(
     if !output.len().is_multiple_of(SPATIAL_BED_7_1_4_CHANNELS) {
         return Err("output is not an interleaved 7.1.4 bed");
     }
-    output.fill(0.0);
-    if let Some(bed) = bed {
-        if bed.len() != output.len() {
-            return Err("input and output bed frame counts do not match");
-        }
-        for (target, source) in output.iter_mut().zip(bed.iter().copied()) {
-            *target = if source.is_finite() { source } else { 0.0 };
-        }
-    }
     let frames = output.len() / SPATIAL_BED_7_1_4_CHANNELS;
+    if bed.is_some_and(|b| b.len() != output.len()) {
+        return Err("input and output bed frame counts do not match");
+    }
     for object in objects {
         if object.samples.len() != frames {
             return Err("object and scene frame counts do not match");
         }
+        if !object.metadata.size.is_finite() {
+            return Err("non-finite object size");
+        }
+    }
+    if let Some(bed) = bed {
+        for (target, source) in output.iter_mut().zip(bed.iter().copied()) {
+            *target = if source.is_finite() { source } else { 0.0 };
+        }
+    } else {
+        output.fill(0.0);
+    }
+    for object in objects {
         render_object_to_bed_7_1_4(object.samples, object.metadata, output)?;
     }
     Ok(())

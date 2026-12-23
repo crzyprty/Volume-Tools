@@ -2,6 +2,27 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 23 Aralık 2026 · 1.3.9 ses düzeltmeleri ve 2.0.1.0 sürücü adayı
+
+**Kapsam** — `git fetch origin`, `git status -sb`, `git log -5` ve dal karşılaştırmasıyla `787b091` tabanı doğrulandı. [Önceki Windows denetimi](https://github.com/crzyprty/Volume-Tools/actions/runs/51138549369) başarılıydı. [Hatalar](hatalar.md) ve [Atmos karşılaştırması](dolby-atmos.md) ilk ölçümleri koruyarak güncellendi. Tahta MCP aramasında projeye ait bir imza yöntemi bulunmadı.
+
+**Sürücü ve imza** — Salt okunur PnP sorgusu eski 2.0.0.1 aygıtında Kod 52 gösterdi. Yerel test kataloğu Authenticode denetiminde geçse de `signtool verify /kp` Microsoft köküne ulaşamadı. Üretim için kullanılabilir bir kod imzalama anahtarı bulunmadı. [OSSign ve Microsoft koşulları ile başvuru taslağı](surucu-imzalama.md) kaydedildi. OSSign başvuruları kontrol tarihinde askıdaydı. Dış başvuru veya ödeme yapılmadı.
+
+- [Derleme](../scripts/build-driver.ps1) Microsoft örneğini sabit sürümden dışarı alıyor. Geçersiz WAVEIN_MUX değişikliği kaldırıldı. [Yama](../driver/sysvad-local.patch) tek hoparlör, yazılımsal WASAPI geri yakalama ve 2/6/8 kanallı PCM sunacak şekilde düzenlendi. Örnek mikrofon, sahte geri yakalama, donanım hızlandırma ve test tonu devre dışı. [Yeni INF](../driver/package/VolumeToolsAudio.inf) proje kimliğini kullanıyor. İlk WDK 26100 denemesinde başlık ve MSBuild uyumsuzluğu, sonraki yama denemesinde CRLF farkı görüldü. Kit kökü ve yama satır sonları düzeltildi.
+- Visual Studio 18 x64 ve WDK 10.0.28000.0 ile boş önbellekten `./scripts/build-driver.ps1` başarılı. InfVerif /w ve Inf2Cat denetiminde hata ve uyarı yok. İmzasız CAB açıldı, INF, SYS, CAT, PDB özetleri eşleşti. CAB SHA-256 `0CD8E5E0E31ED167F6AE9DA2AD03E7E50E0A69A99A391EF6D03FC6C73DCC4D72`. Simgeler ve paket yalnızca yerel hedef klasöründe. `./scripts/verify-store-setup.ps1 -DriverOnly` hem eksik paketi hem imzasız adayı beklenildiği gibi reddetti.
+- Yönlendirici ve yapılandırıcıda kimlikler ayrıldı. Genel SysVAD eşleşmesi, başka aygıtlara yazabilen kayıt defteri işlemleri ve zorla paket kaldırma kaldırıldı. `src/main.rs` içindeki Amp açıklaması ve 3D harita uyarısı pasif yolu belirtiyor. `volume-tools-router.exe --probe` mevcut aygıtta Kod 52 gösterdi. Yapılandırıcıyı doğrudan test etmek yönetici izni istedi (740). Bunun yerine aynı sürücü modülünü sınayan yetkisiz test hedefi eklendi ve üç test geçti.
+
+**Ses ve arayüz** — DSP kitaplığında merkez kanal panoraması, hoparlör yüksekliği, yüksek hızdaki gecikme, köşe koordinatı saklama ve 7.1.4 nesne işlemleri düzeltildi. `.agents/spatial-audit.ps1` ile 11/11 geçti, aynı dosya Cargo testlerine bağlandı. `assets/faq.html`, `assets/privacy.html` ve `qa/web/help.spec.js` güncellendi. Kaldırılan düğme, hatalı yüksek ses önerileri ve RAW garantisi çıkarıldı.
+
+**Denemeler** — `./.agents/qa.ps1 prepare`, `./scripts/prepare-ort.ps1`, `npm ci --ignore-scripts` ve `./.agents/qa.ps1 web` başarılı. Chrome'da 6/6. İlk tam testte arka plandaki ses işçisinin etkinliği kaçırıldı. `crates/audiophile-engine/src/pipeline/mod.rs` artık raporda tüm bloğu hesaba katıyor. Bekleme sınırlandırıldı ve DSP'ye dönüş de sınandı. Tekil test 10/10. Son `./.agents/qa.ps1 rust` sonucu 433 geçti, 49 atlandı, 0 başarısız. Ek `cargo test --locked --bin volume-tools` çalıştırmalarında `window_fit` 3/3 ve `spatial_tests` 2/2 geçti.
+
+**Yerel paketler** — Ana uygulama ve ASR çalışanı, iki kilit dosyası, Windows kaynakları ve Inno sürümü 1.3.9 oldu. `./.agents/qa.ps1 setup` ile son düzeltme sonrasında yeniden derlendi. Kullanılmayan kod uyarıları var. DSP öz sınaması başarılı. `Get-AuthenticodeSignature` ve `Get-FileHash` ile iki 1.3.9.0 paketi doğrulandı.
+
+- `VolumeTools-Setup.exe` imzasız, SHA-256 `8E1F3D7C80953A096CB23CC02A348F0DCA2FD0F5A6699ACEE575425BABBA9E43`
+- `VolumeTools-Setup-Test.exe` yerel test imzalı, SHA-256 `92D3F8750CC7332AD1D933FA8983E2C4AB71D20170FE7267B4AA7E019807DFED`
+
+**Açık işler** — [#1](https://github.com/crzyprty/Volume-Tools/issues/1) için Microsoft imzası, temiz Windows kurulumu ve gerçek cihazda kanal, ses, geçiş ve kaldırma doğrulaması gerekiyor. Yerel sürücü kurulmadı veya kaldırılmadı. Windows güvenliği ve ses ayarları değiştirilmedi. Fiziksel dinleme veya Dolby ile kör kıyaslama yapılmadı.
+
 ## 23 Aralık 2026 · 1.3.8 ses incelemesi ve açık hatalar
 
 **Amaç** — Windows'ta Dolby Atmos for Headphones ve ev sineması desteğini Volume Tools'un canlı ses yoluyla karşılaştırmak, tekrarlanan sorunları proje içinde ve kendi GitHub deposunda izlemek. `git status -sb`, `git fetch origin`, `git log -5 --oneline --decorate` ve `git rev-list --left-right --count HEAD...origin/main` ile temiz, eşit `4d875cd` tabanı doğrulandı. Tahta MCP'de proje bağlamı ve ilgili notlar arandı. Microsoft ve Dolby'nin teknik belgeleri, canlı yönlendirici, DSP, sahne, sürücü ve kurulum kaynakları incelendi.

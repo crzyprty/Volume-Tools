@@ -6,7 +6,7 @@ Windows x64 desktop audio controls written in Rust. The app includes a 3D stage,
 
 ## Windows audio
 
-System-wide boost, spatial processing and EQ need a functioning Volume Tools virtual output. The installer does not install a driver or change Windows test mode. [Driver work](driver/README.md) remains open. Changing the stage while the route is inactive edits its settings without processing system audio. Start at a low playback level.
+System-wide boost, spatial processing and EQ need a functioning Volume Tools virtual output. The installer does not install a driver or change Windows test mode. [The native driver](driver/README.md) now builds as an unsigned candidate. [Microsoft signing and device tests](docs/surucu-imzalama.md) remain open. The Amp panel distinguishes a missing output from a blocked signature (Code 52). Changing the stage while the route is inactive edits its settings without processing system audio. Start at a low playback level.
 
 [Dolby Atmos ile karşılaştırma](docs/dolby-atmos.md) · [Hata listesi ve tekrarlanabilir ses testleri](docs/hatalar.md) · [GitHub Issues](https://github.com/crzyprty/Volume-Tools/issues)
 

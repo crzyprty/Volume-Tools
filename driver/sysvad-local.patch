@@ -1,32 +1,5 @@
-diff --git a/audio/sysvad/EndpointsCommon/minwavert.cpp b/audio/sysvad/EndpointsCommon/minwavert.cpp
-index c6b8e8c..38d148d 100644
---- a/audio/sysvad/EndpointsCommon/minwavert.cpp
-+++ b/audio/sysvad/EndpointsCommon/minwavert.cpp
-@@ -556,16 +556,18 @@ Return Value:
-             m_pMixFormat->DataFormat.MajorFormat = KSDATAFORMAT_TYPE_AUDIO;
-             m_pMixFormat->DataFormat.SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
-             m_pMixFormat->DataFormat.Specifier = KSDATAFORMAT_SPECIFIER_WAVEFORMATEX;
-+            USHORT mixChannels = (m_DeviceMaxChannels >= 8) ? 8 : 2;
-+            USHORT mixBlockAlign = static_cast<USHORT>(mixChannels * 2);
-             m_pMixFormat->WaveFormatExt.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
--            m_pMixFormat->WaveFormatExt.Format.nChannels = 2;
-+            m_pMixFormat->WaveFormatExt.Format.nChannels = mixChannels;
-             m_pMixFormat->WaveFormatExt.Format.nSamplesPerSec = 48000;
--            m_pMixFormat->WaveFormatExt.Format.nBlockAlign = 4;
--            m_pMixFormat->WaveFormatExt.Format.nAvgBytesPerSec = 192000;
-+            m_pMixFormat->WaveFormatExt.Format.nBlockAlign = mixBlockAlign;
-+            m_pMixFormat->WaveFormatExt.Format.nAvgBytesPerSec = 48000 * mixBlockAlign;
-             m_pMixFormat->WaveFormatExt.Format.wBitsPerSample = 16;
-             m_pMixFormat->WaveFormatExt.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
-             m_pMixFormat->WaveFormatExt.SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
-             m_pMixFormat->WaveFormatExt.Samples.wValidBitsPerSample = 16;
--            m_pMixFormat->WaveFormatExt.dwChannelMask = KSAUDIO_SPEAKER_STEREO;
-+            m_pMixFormat->WaveFormatExt.dwChannelMask = (mixChannels == 8) ? KSAUDIO_SPEAKER_7POINT1_SURROUND : KSAUDIO_SPEAKER_STEREO;
- 
-             m_bGfxEnabled = FALSE;
- 
 diff --git a/audio/sysvad/EndpointsCommon/speakertoptable.h b/audio/sysvad/EndpointsCommon/speakertoptable.h
-index ea3890f..0c93e27 100644
+index 91b8856..0c93e27 100644
 --- a/audio/sysvad/EndpointsCommon/speakertoptable.h
 +++ b/audio/sysvad/EndpointsCommon/speakertoptable.h
 @@ -87,7 +87,7 @@ PCPIN_DESCRIPTOR SpeakerTopoMiniportPins[] =
@@ -39,10 +12,10 @@ index ea3890f..0c93e27 100644
      eConnTypeUnknown,
      eGeoLocFront,
 diff --git a/audio/sysvad/EndpointsCommon/speakerwavtable.h b/audio/sysvad/EndpointsCommon/speakerwavtable.h
-index 6fb058a..4129f6e 100644
+index 93a5c1b..4909e9d 100644
 --- a/audio/sysvad/EndpointsCommon/speakerwavtable.h
 +++ b/audio/sysvad/EndpointsCommon/speakerwavtable.h
-@@ -19,17 +19,17 @@ Abstract:
+@@ -19,46 +19,23 @@ Abstract:
  #include "AudioModule0.h"
  #include "AudioModule1.h"
  
@@ -60,234 +33,331 @@ index 6fb058a..4129f6e 100644
  #define SPEAKER_HOST_MAX_SAMPLE_RATE                96000   // Max Sample Rate
  
 -#define SPEAKER_OFFLOAD_MAX_CHANNELS                2       // Max Channels.
-+#define SPEAKER_OFFLOAD_MAX_CHANNELS                8       // Max Channels (7.1 Surround).
- #define SPEAKER_OFFLOAD_MIN_BITS_PER_SAMPLE         16      // Min Bits Per Sample
- #define SPEAKER_OFFLOAD_MAX_BITS_PER_SAMPLE         16      // Max Bits Per Sample
- #define SPEAKER_OFFLOAD_MIN_SAMPLE_RATE             44100   // Min Sample Rate
-@@ -58,7 +58,32 @@ Abstract:
+-#define SPEAKER_OFFLOAD_MIN_BITS_PER_SAMPLE         16      // Min Bits Per Sample
+-#define SPEAKER_OFFLOAD_MAX_BITS_PER_SAMPLE         16      // Max Bits Per Sample
+-#define SPEAKER_OFFLOAD_MIN_SAMPLE_RATE             44100   // Min Sample Rate
+-#define SPEAKER_OFFLOAD_MAX_SAMPLE_RATE             48000   // Max Sample Rate
++#define SPEAKER_MAX_INPUT_SYSTEM_STREAMS            1
+ 
+-#define SPEAKER_LOOPBACK_MAX_CHANNELS               SPEAKER_HOST_MAX_CHANNELS          // Must be equal to host pin's Max Channels.
+-#define SPEAKER_LOOPBACK_MIN_BITS_PER_SAMPLE        SPEAKER_HOST_MIN_BITS_PER_SAMPLE   // Must be equal to host pin's Min Bits Per Sample
+-#define SPEAKER_LOOPBACK_MAX_BITS_PER_SAMPLE        SPEAKER_HOST_MAX_BITS_PER_SAMPLE   // Must be equal to host pin's Max Bits Per Sample
+-#define SPEAKER_LOOPBACK_MIN_SAMPLE_RATE            SPEAKER_HOST_MIN_SAMPLE_RATE       // Must be equal to host pin's Min Sample Rate
+-#define SPEAKER_LOOPBACK_MAX_SAMPLE_RATE            SPEAKER_HOST_MAX_SAMPLE_RATE       // Must be equal to host pin's Max Sample Rate
+-
+-#define SPEAKER_DOLBY_DIGITAL_MAX_CHANNELS          2       // Max Channels.
+-#define SPEAKER_DOLBY_DIGITAL_MIN_BITS_PER_SAMPLE   16      // Min Bits Per Sample
+-#define SPEAKER_DOLBY_DIGITAL_MAX_BITS_PER_SAMPLE   16      // Max Bits Per Sample
+-#define SPEAKER_DOLBY_DIGITAL_MIN_SAMPLE_RATE       44100   // Min Sample Rate
+-#define SPEAKER_DOLBY_DIGITAL_MAX_SAMPLE_RATE       44100   // Max Sample Rate
+-
+-//
+-// Max # of pin instances.
+-//
+-#define SPEAKER_MAX_INPUT_SYSTEM_STREAMS            6
+-#define SPEAKER_MAX_INPUT_OFFLOAD_STREAMS           MAX_INPUT_OFFLOAD_STREAMS
+-#define SPEAKER_MAX_OUTPUT_LOOPBACK_STREAMS         MAX_OUTPUT_LOOPBACK_STREAMS
+-
+-//=============================================================================
++// Only a system render pin and a bridge. WASAPI supplies software loopback.
  static 
- KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerAudioEngineSupportedDeviceFormats[] =
+-KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerAudioEngineSupportedDeviceFormats[] =
++KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerHostPinSupportedDeviceFormats[] =
  {
 -    { // 0 : First entry in this table is the default format for the audio engine
-+    { // 0 : Default AudioEngine device format (48 kHz, 16-bit, 8ch 7.1 Surround)
-+        {
-+            sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
-+            0,
-+            0,
-+            0,
-+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
-+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
-+        },
-+        {
-+            {
-+                WAVE_FORMAT_EXTENSIBLE,
-+                8,
-+                48000,
-+                768000,
-+                16,
-+                16,
-+                sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
-+            },
-+            16,
-+            KSAUDIO_SPEAKER_7POINT1_SURROUND,
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
-+        }
-+    },
-+    { // 1 : Fallback 44.1 kHz, 16-bit, 2ch stereo
++    { // 0
          {
              sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
              0,
-@@ -337,6 +362,156 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerHostPinSupportedDeviceFormats[] =
+@@ -72,11 +49,11 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerAudioEngineSupportedDeviceFormats[] =
+             {
+                 WAVE_FORMAT_EXTENSIBLE,
+                 2,
+-                44100,
+-                176400,
++                24000,
++                96000,
+                 4,
+                 16,
+-                sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
++                sizeof(WAVEFORMATEXTENSIBLE)-sizeof(WAVEFORMATEX)
+             },
+             16,
+             KSAUDIO_SPEAKER_STEREO,
+@@ -97,11 +74,11 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerAudioEngineSupportedDeviceFormats[] =
+             {
+                 WAVE_FORMAT_EXTENSIBLE,
+                 2,
+-                24000,
+-                96000,
++                32000,
++                128000,
+                 4,
+                 16,
+-                sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
++                sizeof(WAVEFORMATEXTENSIBLE)-sizeof(WAVEFORMATEX)
+             },
+             16,
+             KSAUDIO_SPEAKER_STEREO,
+@@ -122,11 +99,11 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerAudioEngineSupportedDeviceFormats[] =
+             {
+                 WAVE_FORMAT_EXTENSIBLE,
+                 2,
+-                48000,
+-                192000,
++                44100,
++                176400,
+                 4,
+                 16,
+-                sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
++                sizeof(WAVEFORMATEXTENSIBLE)-sizeof(WAVEFORMATEX)
+             },
+             16,
+             KSAUDIO_SPEAKER_STEREO,
+@@ -147,8 +124,8 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerAudioEngineSupportedDeviceFormats[] =
+             {
+                 WAVE_FORMAT_EXTENSIBLE,
+                 2,
+-                88200,
+-                352800,
++                48000,
++                192000,
+                 4,
+                 16,
+                 sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
+@@ -172,8 +149,8 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerAudioEngineSupportedDeviceFormats[] =
+             {
+                 WAVE_FORMAT_EXTENSIBLE,
+                 2,
+-                96000,
+-                384000,
++                88200,
++                352800,
+                 4,
+                 16,
+                 sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
+@@ -182,38 +159,8 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerAudioEngineSupportedDeviceFormats[] =
              KSAUDIO_SPEAKER_STEREO,
              STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
          }
-+    },
+-    }
+-};
+-
+-static 
+-KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerHostPinSupportedDeviceFormats[] =
+-{
+-    { // 0
+-        {
+-            sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
+-            0,
+-            0,
+-            0,
+-            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
+-            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
+-            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
+-        },
+-        {
+-            {
+-                WAVE_FORMAT_EXTENSIBLE,
+-                2,
+-                24000,
+-                96000,
+-                4,
+-                16,
+-                sizeof(WAVEFORMATEXTENSIBLE)-sizeof(WAVEFORMATEX)
+-            },
+-            16,
+-            KSAUDIO_SPEAKER_STEREO,
+-            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
+-        }
+     },
+-    { // 1
++    { // 5
+         {
+             sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
+             0,
+@@ -227,18 +174,18 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerHostPinSupportedDeviceFormats[] =
+             {
+                 WAVE_FORMAT_EXTENSIBLE,
+                 2,
+-                32000,
+-                128000,
++                96000,
++                384000,
+                 4,
+                 16,
+-                sizeof(WAVEFORMATEXTENSIBLE)-sizeof(WAVEFORMATEX)
++                sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
+             },
+             16,
+             KSAUDIO_SPEAKER_STEREO,
+             STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
+         }
+     },
+-    { // 2
 +    { // 6 : 8ch 7.1 Surround @ 44.1 kHz
-+        {
-+            sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
-+            0,
-+            0,
-+            0,
-+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
-+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
-+        },
-+        {
-+            {
-+                WAVE_FORMAT_EXTENSIBLE,
+         {
+             sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
+             0,
+@@ -251,19 +198,19 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerHostPinSupportedDeviceFormats[] =
+         {
+             {
+                 WAVE_FORMAT_EXTENSIBLE,
+-                2,
 +                8,
-+                44100,
+                 44100,
+-                176400,
+-                4,
 +                705600,
-+                16,
+                 16,
+-                sizeof(WAVEFORMATEXTENSIBLE)-sizeof(WAVEFORMATEX)
 +                16,
 +                sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
-+            },
-+            16,
+             },
+             16,
+-            KSAUDIO_SPEAKER_STEREO,
 +            KSAUDIO_SPEAKER_7POINT1_SURROUND,
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
-+        }
-+    },
+             STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
+         }
+     },
+-    { // 3
 +    { // 7 : 8ch 7.1 Surround @ 48 kHz
-+        {
-+            sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
-+            0,
-+            0,
-+            0,
-+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
-+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
-+        },
-+        {
-+            {
-+                WAVE_FORMAT_EXTENSIBLE,
+         {
+             sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
+             0,
+@@ -276,19 +223,19 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerHostPinSupportedDeviceFormats[] =
+         {
+             {
+                 WAVE_FORMAT_EXTENSIBLE,
+-                2,
 +                8,
-+                48000,
+                 48000,
+-                192000,
+-                4,
 +                768000,
 +                16,
-+                16,
-+                sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
-+            },
-+            16,
+                 16,
+                 sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
+             },
+             16,
+-            KSAUDIO_SPEAKER_STEREO,
 +            KSAUDIO_SPEAKER_7POINT1_SURROUND,
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
-+        }
-+    },
+             STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
+         }
+     },
+-    { // 4
 +    { // 8 : 8ch 7.1 Surround @ 88.2 kHz
-+        {
-+            sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
-+            0,
-+            0,
-+            0,
-+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
-+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
-+        },
-+        {
-+            {
-+                WAVE_FORMAT_EXTENSIBLE,
+         {
+             sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
+             0,
+@@ -301,19 +248,19 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerHostPinSupportedDeviceFormats[] =
+         {
+             {
+                 WAVE_FORMAT_EXTENSIBLE,
+-                2,
 +                8,
-+                88200,
+                 88200,
+-                352800,
+-                4,
 +                1411200,
 +                16,
-+                16,
-+                sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
-+            },
-+            16,
+                 16,
+                 sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
+             },
+             16,
+-            KSAUDIO_SPEAKER_STEREO,
 +            KSAUDIO_SPEAKER_7POINT1_SURROUND,
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
-+        }
-+    },
-+    { // 9 : 8ch 7.1 Surround @ 96 kHz
-+        {
-+            sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
-+            0,
-+            0,
-+            0,
-+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
-+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
-+        },
-+        {
-+            {
-+                WAVE_FORMAT_EXTENSIBLE,
-+                8,
-+                96000,
-+                1536000,
-+                16,
-+                16,
-+                sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
-+            },
-+            16,
-+            KSAUDIO_SPEAKER_7POINT1_SURROUND,
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
-+        }
-+    },
-+    { // 10 : 6ch 5.1 Surround @ 44.1 kHz
-+        {
-+            sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
-+            0,
-+            0,
-+            0,
-+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
-+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
-+        },
-+        {
-+            {
-+                WAVE_FORMAT_EXTENSIBLE,
-+                6,
-+                44100,
-+                529200,
-+                12,
-+                16,
-+                sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
-+            },
-+            16,
-+            KSAUDIO_SPEAKER_5POINT1_SURROUND,
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
-+        }
-+    },
-+    { // 11 : 6ch 5.1 Surround @ 48 kHz
-+        {
-+            sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
-+            0,
-+            0,
-+            0,
-+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
-+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
-+        },
-+        {
-+            {
-+                WAVE_FORMAT_EXTENSIBLE,
-+                6,
-+                48000,
-+                576000,
-+                12,
-+                16,
-+                sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
-+            },
-+            16,
-+            KSAUDIO_SPEAKER_5POINT1_SURROUND,
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
-+        }
-     }
- };
- 
-@@ -392,6 +567,31 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerOffloadPinSupportedDeviceFormats[] =
-             KSAUDIO_SPEAKER_STEREO,
              STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
          }
-+    },
-+    { // 2 : 8ch 7.1 Surround @ 48 kHz
-+        {
-+            sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
-+            0,
-+            0,
-+            0,
-+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
-+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
-+        },
-+        {
-+            {
-+                WAVE_FORMAT_EXTENSIBLE,
+     },
+-    { // 5
++    { // 9 : 8ch 7.1 Surround @ 96 kHz
+         {
+             sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
+             0,
+@@ -326,24 +273,19 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerHostPinSupportedDeviceFormats[] =
+         {
+             {
+                 WAVE_FORMAT_EXTENSIBLE,
+-                2,
 +                8,
-+                48000,
-+                768000,
+                 96000,
+-                384000,
+-                4,
++                1536000,
 +                16,
-+                16,
-+                sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
-+            },
-+            16,
+                 16,
+                 sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
+             },
+             16,
+-            KSAUDIO_SPEAKER_STEREO,
 +            KSAUDIO_SPEAKER_7POINT1_SURROUND,
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
-+        }
+             STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
+         }
+-    }
+-};
+-
+-static 
+-KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerOffloadPinSupportedDeviceFormats[] =
+-{
+-    { // 0
++    },
++    { // 10 : 6ch 5.1 Surround @ 44.1 kHz
+         {
+             sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
+             0,
+@@ -356,19 +298,19 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerOffloadPinSupportedDeviceFormats[] =
+         {
+             {
+                 WAVE_FORMAT_EXTENSIBLE,
+-                2,
++                6,
+                 44100,
+-                176400,
+-                4,
++                529200,
++                12,
+                 16,
+                 sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
+             },
+             16,
+-            KSAUDIO_SPEAKER_STEREO,
++            KSAUDIO_SPEAKER_5POINT1_SURROUND,
+             STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
+         }
+     },
+-    { // 1
++    { // 11 : 6ch 5.1 Surround @ 48 kHz
+         {
+             sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE),
+             0,
+@@ -381,69 +323,49 @@ KSDATAFORMAT_WAVEFORMATEXTENSIBLE SpeakerOffloadPinSupportedDeviceFormats[] =
+         {
+             {
+                 WAVE_FORMAT_EXTENSIBLE,
+-                2,
++                6,
+                 48000,
+-                192000,
+-                4,
++                576000,
++                12,
+                 16,
+                 sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)
+             },
+             16,
+-            KSAUDIO_SPEAKER_STEREO,
++            KSAUDIO_SPEAKER_5POINT1_SURROUND,
+             STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)
+         }
      }
  };
  
-@@ -403,27 +603,27 @@ MODE_AND_DEFAULT_FORMAT SpeakerHostPinSupportedDeviceModes[] =
+-//
+-// Supported modes (only on streaming pins).
+-//
+ static
+ MODE_AND_DEFAULT_FORMAT SpeakerHostPinSupportedDeviceModes[] =
  {
      {
          STATIC_AUDIO_SIGNALPROCESSINGMODE_RAW,
@@ -317,131 +387,433 @@ index 6fb058a..4129f6e 100644
      {
          STATIC_AUDIO_SIGNALPROCESSINGMODE_NOTIFICATION,
 -        &SpeakerHostPinSupportedDeviceFormats[3].DataFormat  // 48KHz
+-    }
+-};
+-
+-static
+-MODE_AND_DEFAULT_FORMAT SpeakerOffloadPinSupportedDeviceModes[] =
+-{
+-    {
+-        STATIC_AUDIO_SIGNALPROCESSINGMODE_DEFAULT,
+-        &SpeakerOffloadPinSupportedDeviceFormats[1].DataFormat // 48KHz
+-    },
+-    {
+-        STATIC_AUDIO_SIGNALPROCESSINGMODE_MEDIA,
+-        &SpeakerOffloadPinSupportedDeviceFormats[1].DataFormat // 48KHz
 +        &SpeakerHostPinSupportedDeviceFormats[7].DataFormat  // 48KHz 8ch 7.1
      }
  };
  
-@@ -432,11 +632,11 @@ MODE_AND_DEFAULT_FORMAT SpeakerOffloadPinSupportedDeviceModes[] =
+-//
+-// The entries here must follow the same order as the filter's pin
+-// descriptor array.
+-//
+ static 
+ PIN_DEVICE_FORMATS_AND_MODES SpeakerPinDeviceFormatsAndModes[] = 
  {
-     {
-         STATIC_AUDIO_SIGNALPROCESSINGMODE_DEFAULT,
--        &SpeakerOffloadPinSupportedDeviceFormats[1].DataFormat // 48KHz
-+        &SpeakerOffloadPinSupportedDeviceFormats[2].DataFormat // 48KHz 8ch 7.1
+@@ -454,37 +376,9 @@ PIN_DEVICE_FORMATS_AND_MODES SpeakerPinDeviceFormatsAndModes[] =
+         SpeakerHostPinSupportedDeviceModes,
+         SIZEOF_ARRAY(SpeakerHostPinSupportedDeviceModes)
      },
-     {
-         STATIC_AUDIO_SIGNALPROCESSINGMODE_MEDIA,
--        &SpeakerOffloadPinSupportedDeviceFormats[1].DataFormat // 48KHz
-+        &SpeakerOffloadPinSupportedDeviceFormats[2].DataFormat // 48KHz 8ch 7.1
-     }
+-    {
+-        OffloadRenderPin,
+-        SpeakerOffloadPinSupportedDeviceFormats,
+-        SIZEOF_ARRAY(SpeakerOffloadPinSupportedDeviceFormats),
+-        SpeakerOffloadPinSupportedDeviceModes,
+-        SIZEOF_ARRAY(SpeakerOffloadPinSupportedDeviceModes),
+-    },
+-    {
+-        RenderLoopbackPin,
+-        SpeakerHostPinSupportedDeviceFormats,  // Must support all the formats supported by host pin
+-        SIZEOF_ARRAY(SpeakerHostPinSupportedDeviceFormats),
+-        NULL,   // loopback doesn't support modes.
+-        0
+-    },
+-    {
+-        BridgePin,
+-        NULL,
+-        0,
+-        NULL,
+-        0
+-    },
+-    {
+-        NoPin,      // For convenience, offload engine device formats appended here
+-        SpeakerAudioEngineSupportedDeviceFormats,
+-        SIZEOF_ARRAY(SpeakerAudioEngineSupportedDeviceFormats),
+-        NULL,       // no modes for this entry.
+-        0
+-    }
++    { BridgePin, NULL, 0, NULL, 0 }
  };
  
-@@ -520,7 +720,7 @@ KSDATARANGE_AUDIO SpeakerPinDataRangesStream[] =
-         SPEAKER_OFFLOAD_MIN_SAMPLE_RATE,
-         SPEAKER_OFFLOAD_MAX_SAMPLE_RATE
+-//=============================================================================
+ static
+ KSDATARANGE_AUDIO SpeakerPinDataRangesStream[] =
+ {
+@@ -504,38 +398,6 @@ KSDATARANGE_AUDIO SpeakerPinDataRangesStream[] =
+         SPEAKER_HOST_MIN_SAMPLE_RATE,            
+         SPEAKER_HOST_MAX_SAMPLE_RATE             
      },
+-    { // 1
+-        {
+-            sizeof(KSDATARANGE_AUDIO),
+-            KSDATARANGE_ATTRIBUTES,         // An attributes list follows this data range
+-            0,
+-            0,
+-            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
+-            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
+-            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
+-        },
+-        SPEAKER_OFFLOAD_MAX_CHANNELS,           
+-        SPEAKER_OFFLOAD_MIN_BITS_PER_SAMPLE,    
+-        SPEAKER_OFFLOAD_MAX_BITS_PER_SAMPLE,    
+-        SPEAKER_OFFLOAD_MIN_SAMPLE_RATE,
+-        SPEAKER_OFFLOAD_MAX_SAMPLE_RATE
+-    },
 -    { // 2
-+    { // 2 - 8ch loopback
-         {
-             sizeof(KSDATARANGE_AUDIO),
-             0,
-@@ -535,6 +735,70 @@ KSDATARANGE_AUDIO SpeakerPinDataRangesStream[] =
-         SPEAKER_LOOPBACK_MAX_BITS_PER_SAMPLE,    
-         SPEAKER_LOOPBACK_MIN_SAMPLE_RATE,
-         SPEAKER_LOOPBACK_MAX_SAMPLE_RATE
-+    },
-+    { // 3 - 2ch Stereo host
-+        {
-+            sizeof(KSDATARANGE_AUDIO),
-+            KSDATARANGE_ATTRIBUTES,
-+            0,
-+            0,
-+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
-+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
-+        },
-+        2,
-+        SPEAKER_HOST_MIN_BITS_PER_SAMPLE,
-+        SPEAKER_HOST_MAX_BITS_PER_SAMPLE,
-+        SPEAKER_HOST_MIN_SAMPLE_RATE,
-+        SPEAKER_HOST_MAX_SAMPLE_RATE
-+    },
-+    { // 4 - 2ch Stereo loopback
-+        {
-+            sizeof(KSDATARANGE_AUDIO),
-+            0,
-+            0,
-+            0,
-+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
-+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
-+        },
-+        2,
-+        SPEAKER_LOOPBACK_MIN_BITS_PER_SAMPLE,
-+        SPEAKER_LOOPBACK_MAX_BITS_PER_SAMPLE,
-+        SPEAKER_LOOPBACK_MIN_SAMPLE_RATE,
-+        SPEAKER_LOOPBACK_MAX_SAMPLE_RATE
-+    },
-+    { // 5 - 6ch 5.1 Surround host
-+        {
-+            sizeof(KSDATARANGE_AUDIO),
-+            KSDATARANGE_ATTRIBUTES,
-+            0,
-+            0,
-+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
-+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
-+        },
-+        6,
-+        SPEAKER_HOST_MIN_BITS_PER_SAMPLE,
-+        SPEAKER_HOST_MAX_BITS_PER_SAMPLE,
-+        SPEAKER_HOST_MIN_SAMPLE_RATE,
-+        SPEAKER_HOST_MAX_SAMPLE_RATE
-+    },
-+    { // 6 - 6ch 5.1 Surround loopback
-+        {
-+            sizeof(KSDATARANGE_AUDIO),
-+            0,
-+            0,
-+            0,
-+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
-+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
-+        },
-+        6,
-+        SPEAKER_LOOPBACK_MIN_BITS_PER_SAMPLE,
-+        SPEAKER_LOOPBACK_MAX_BITS_PER_SAMPLE,
-+        SPEAKER_LOOPBACK_MIN_SAMPLE_RATE,
-+        SPEAKER_LOOPBACK_MAX_SAMPLE_RATE
-     }
+-        {
+-            sizeof(KSDATARANGE_AUDIO),
+-            0,
+-            0,
+-            0,
+-            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
+-            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
+-            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
+-        },
+-        SPEAKER_LOOPBACK_MAX_CHANNELS,           
+-        SPEAKER_LOOPBACK_MIN_BITS_PER_SAMPLE,    
+-        SPEAKER_LOOPBACK_MAX_BITS_PER_SAMPLE,    
+-        SPEAKER_LOOPBACK_MIN_SAMPLE_RATE,
+-        SPEAKER_LOOPBACK_MAX_SAMPLE_RATE
+-    }
  };
  
-@@ -543,6 +807,10 @@ PKSDATARANGE SpeakerPinDataRangePointersStream[] =
- {
-     PKSDATARANGE(&SpeakerPinDataRangesStream[0]),
+ static
+@@ -545,21 +407,6 @@ PKSDATARANGE SpeakerPinDataRangePointersStream[] =
      PKSDATARANGE(&PinDataRangeAttributeList),
-+    PKSDATARANGE(&SpeakerPinDataRangesStream[3]),
-+    PKSDATARANGE(&PinDataRangeAttributeList),
-+    PKSDATARANGE(&SpeakerPinDataRangesStream[5]),
-+    PKSDATARANGE(&PinDataRangeAttributeList),
  };
  
- static
-@@ -556,7 +824,9 @@ PKSDATARANGE SpeakerPinDataRangePointersOffloadStream[] =
- static
- PKSDATARANGE SpeakerPinDataRangePointersLoopbackStream[] =
- {
+-static
+-PKSDATARANGE SpeakerPinDataRangePointersOffloadStream[] =
+-{
+-    PKSDATARANGE(&SpeakerPinDataRangesStream[1]),
+-    PKSDATARANGE(&PinDataRangeAttributeList),
+-
+-};
+-
+-static
+-PKSDATARANGE SpeakerPinDataRangePointersLoopbackStream[] =
+-{
 -    PKSDATARANGE(&SpeakerPinDataRangesStream[2])
-+    PKSDATARANGE(&SpeakerPinDataRangesStream[2]),
-+    PKSDATARANGE(&SpeakerPinDataRangesStream[4]),
-+    PKSDATARANGE(&SpeakerPinDataRangesStream[6])
+-};
+-
+-//=============================================================================
+ static
+ KSDATARANGE SpeakerPinDataRangesBridge[] =
+ {
+@@ -582,80 +429,15 @@ PKSDATARANGE SpeakerPinDataRangePointersBridge[] =
+ 
+ //=============================================================================
+ 
+-static
+-PCPROPERTY_ITEM PropertiesSpeakerHostPin[] =
+-{
+-    {
+-        &KSPROPSETID_AudioModule,
+-        KSPROPERTY_AUDIOMODULE_DESCRIPTORS,
+-        KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_BASICSUPPORT,
+-        PropertyHandler_GenericPin
+-    },
+-    {
+-        &KSPROPSETID_AudioModule,
+-        KSPROPERTY_AUDIOMODULE_COMMAND,
+-        KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_SET | KSPROPERTY_TYPE_BASICSUPPORT,
+-        PropertyHandler_GenericPin
+-    },
+-    {
+-        &KSPROPSETID_AudioModule,
+-        KSPROPERTY_AUDIOMODULE_NOTIFICATION_DEVICE_ID,
+-        KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_BASICSUPPORT,
+-        PropertyHandler_GenericPin
+-    },
+-};
+-
+-DEFINE_PCAUTOMATION_TABLE_PROP(AutomationSpeakerHostPin, PropertiesSpeakerHostPin);
+-
+-//=============================================================================
+-
+-static
+-PCPROPERTY_ITEM PropertiesSpeakerOffloadPin[] =
+-{
+-    {
+-        &KSPROPSETID_OffloadPin,  // define new property set
+-        KSPROPERTY_OFFLOAD_PIN_GET_STREAM_OBJECT_POINTER, // define properties
+-        KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_BASICSUPPORT,
+-        PropertyHandler_OffloadPin
+-    },
+-    {
+-        &KSPROPSETID_OffloadPin,  // define new property set
+-        KSPROPERTY_OFFLOAD_PIN_VERIFY_STREAM_OBJECT_POINTER, // define properties
+-        KSPROPERTY_TYPE_SET | KSPROPERTY_TYPE_BASICSUPPORT,
+-        PropertyHandler_OffloadPin
+-    },
+-    {
+-        &KSPROPSETID_AudioModule,
+-        KSPROPERTY_AUDIOMODULE_DESCRIPTORS,
+-        KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_BASICSUPPORT,
+-        PropertyHandler_GenericPin
+-    },
+-    {
+-        &KSPROPSETID_AudioModule,
+-        KSPROPERTY_AUDIOMODULE_COMMAND,
+-        KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_SET | KSPROPERTY_TYPE_BASICSUPPORT,
+-        PropertyHandler_GenericPin
+-    },
+-    {
+-        &KSPROPSETID_AudioModule,
+-        KSPROPERTY_AUDIOMODULE_NOTIFICATION_DEVICE_ID,
+-        KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_BASICSUPPORT,
+-        PropertyHandler_GenericPin
+-    },
+-};
+-
+-DEFINE_PCAUTOMATION_TABLE_PROP(AutomationSpeakerOffloadPin, PropertiesSpeakerOffloadPin);
+-
+-//=============================================================================
+ static
+ PCPIN_DESCRIPTOR SpeakerWaveMiniportPins[] =
+ {
+-    // Wave Out Streaming Pin (Renderer) KSPIN_WAVE_RENDER_SINK_SYSTEM
++    // Wave Out Streaming Pin (Renderer) KSPIN_WAVE_RENDER3_SINK_SYSTEM
+     {
+         SPEAKER_MAX_INPUT_SYSTEM_STREAMS,
+         SPEAKER_MAX_INPUT_SYSTEM_STREAMS, 
+         0,
+-        &AutomationSpeakerHostPin,        // AutomationTable
++        NULL,                             // AutomationTable
+         {
+             0,
+             NULL,
+@@ -670,47 +452,7 @@ PCPIN_DESCRIPTOR SpeakerWaveMiniportPins[] =
+             0
+         }
+     },
+-    // Wave Out Streaming Pin (Renderer) KSPIN_WAVE_RENDER_SINK_OFFLOAD
+-    {
+-        SPEAKER_MAX_INPUT_OFFLOAD_STREAMS,
+-        SPEAKER_MAX_INPUT_OFFLOAD_STREAMS, 
+-        0,
+-        &AutomationSpeakerOffloadPin,     // AutomationTable
+-        {
+-            0,
+-            NULL,
+-            0,
+-            NULL,
+-            SIZEOF_ARRAY(SpeakerPinDataRangePointersOffloadStream),
+-            SpeakerPinDataRangePointersOffloadStream,
+-            KSPIN_DATAFLOW_IN,
+-            KSPIN_COMMUNICATION_SINK,
+-            &KSCATEGORY_AUDIO,
+-            NULL,
+-            0
+-        }
+-    },
+-    // Wave Out Streaming Pin (Renderer) KSPIN_WAVE_RENDER_SINK_LOOPBACK
+-    {
+-        SPEAKER_MAX_OUTPUT_LOOPBACK_STREAMS,
+-        SPEAKER_MAX_OUTPUT_LOOPBACK_STREAMS, 
+-        0,
+-        NULL,
+-        {
+-            0,
+-            NULL,
+-            0,
+-            NULL,
+-            SIZEOF_ARRAY(SpeakerPinDataRangePointersLoopbackStream),
+-            SpeakerPinDataRangePointersLoopbackStream,
+-            KSPIN_DATAFLOW_OUT,              
+-            KSPIN_COMMUNICATION_SINK,
+-            &KSNODETYPE_AUDIO_LOOPBACK,
+-            NULL,
+-            0
+-        }
+-    },
+-    // Wave Out Bridge Pin (Renderer) KSPIN_WAVE_RENDER_SOURCE
++    // Wave Out Bridge Pin (Renderer) KSPIN_WAVE_RENDER3_SOURCE
+     {
+         0,
+         0,
+@@ -736,33 +478,16 @@ PCPIN_DESCRIPTOR SpeakerWaveMiniportPins[] =
+ static
+ PCNODE_DESCRIPTOR SpeakerWaveMiniportNodes[] =
+ {
+-    // KSNODE_WAVE_AUDIO_ENGINE
+-    {
+-        0,                          // Flags
+-        NULL,                       // AutomationTable
+-        &KSNODETYPE_AUDIO_ENGINE,   // Type  KSNODETYPE_AUDIO_ENGINE
+-        NULL                        // Name
+-    }
++    { 0, NULL, &KSNODETYPE_DAC, NULL }
  };
+-//=============================================================================
+-//
+-//                   ----------------------------      
+-//                   |                          |      
+-//  System Pin   0-->|                          |--> 2 Loopback Pin
+-//                   |   HW Audio Engine node   |      
+-//  Offload Pin  1-->|                          |--> 3 KSPIN_WAVE_RENDER_SOURCE
+-//                   |                          |      
+-//                   ----------------------------       
++
+ static
+ PCCONNECTION_DESCRIPTOR SpeakerWaveMiniportConnections[] =
+ {
+-    { PCFILTER_NODE,            KSPIN_WAVE_RENDER_SINK_SYSTEM,     KSNODE_WAVE_AUDIO_ENGINE,   1 },
+-    { PCFILTER_NODE,            KSPIN_WAVE_RENDER_SINK_OFFLOAD,    KSNODE_WAVE_AUDIO_ENGINE,   2 },
+-    { KSNODE_WAVE_AUDIO_ENGINE, 3,                                 PCFILTER_NODE,              KSPIN_WAVE_RENDER_SINK_LOOPBACK },
+-    { KSNODE_WAVE_AUDIO_ENGINE, 0,                                 PCFILTER_NODE,              KSPIN_WAVE_RENDER_SOURCE },
++    { PCFILTER_NODE, KSPIN_WAVE_RENDER3_SINK_SYSTEM, KSNODE_WAVE_DAC, 1 },
++    { KSNODE_WAVE_DAC, 0, PCFILTER_NODE, KSPIN_WAVE_RENDER3_SOURCE },
+ };
+ 
+-//=============================================================================
+ static
+ PCPROPERTY_ITEM PropertiesSpeakerWaveFilter[] =
+ {
+@@ -778,89 +503,8 @@ PCPROPERTY_ITEM PropertiesSpeakerWaveFilter[] =
+         KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_BASICSUPPORT,
+         PropertyHandler_WaveFilter
+     },
+-    {
+-        &KSPROPSETID_SysVAD,
+-        KSPROPERTY_SYSVAD_DEFAULTSTREAMEFFECTS,
+-        KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_BASICSUPPORT,
+-        PropertyHandler_WaveFilter
+-    },
+-    {
+-        &KSPROPSETID_AudioModule,
+-        KSPROPERTY_AUDIOMODULE_DESCRIPTORS,
+-        KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_BASICSUPPORT,
+-        PropertyHandler_WaveFilter
+-    },
+-    {
+-        &KSPROPSETID_AudioModule,
+-        KSPROPERTY_AUDIOMODULE_COMMAND,
+-        KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_SET | KSPROPERTY_TYPE_BASICSUPPORT,
+-        PropertyHandler_WaveFilter
+-    },
+-    {
+-        &KSPROPSETID_AudioModule,
+-        KSPROPERTY_AUDIOMODULE_NOTIFICATION_DEVICE_ID,
+-        KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_BASICSUPPORT,
+-        PropertyHandler_WaveFilter
+-    },
+-};
+-
+-//
+-// Endpoint audio module list.
+-//
+-static
+-AUDIOMODULE_DESCRIPTOR SpeakerModulesWaveFilter[] = 
+-{
+-    { // 0
+-        &AudioModule0Id,    // class id. 
+-        &NULL_GUID,         // generic, mode independent.
+-        L"Generic system module",
+-        AUDIOMODULE_INSTANCE_ID(0,0),
+-        AUDIOMODULE0_MAJOR,
+-        AUDIOMODULE0_MINOR,
+-        AUDIOMODULE_DESCRIPTOR_FLAG_NONE,
+-        sizeof(AUDIOMODULE0_CONTEXT),
+-        AudioModule0_InitClass,
+-        AudioModule0_InitInstance,
+-        AudioModule0_Cleanup,
+-        AudioModule0_Handler
+-    },    
+-    { // 1
+-        &AudioModule1Id,    // class id. 
+-        &AUDIO_SIGNALPROCESSINGMODE_MOVIE, 
+-        L"Speaker endpoint, EQ effect module, Movie mode", 
+-        AUDIOMODULE_INSTANCE_ID(0,0),
+-        AUDIOMODULE1_MAJOR,
+-        AUDIOMODULE1_MINOR,
+-        AUDIOMODULE_DESCRIPTOR_FLAG_NONE,
+-        sizeof(AUDIOMODULE1_CONTEXT),
+-        AudioModule1_InitClass,
+-        AudioModule1_InitInstance,
+-        AudioModule1_Cleanup,
+-        AudioModule1_Handler
+-    },
+-    { // 2
+-        &AudioModule1Id,    // class id. 
+-        &AUDIO_SIGNALPROCESSINGMODE_DEFAULT,
+-        L"Speaker endpoint, EQ effect module, Default mode", 
+-        AUDIOMODULE_INSTANCE_ID(1,0),
+-        AUDIOMODULE1_MAJOR,
+-        AUDIOMODULE1_MINOR,
+-        AUDIOMODULE_DESCRIPTOR_FLAG_NONE,
+-        sizeof(AUDIOMODULE1_CONTEXT),
+-        AudioModule1_InitClass,
+-        AudioModule1_InitInstance,
+-        AudioModule1_Cleanup,
+-        AudioModule1_Handler
+-    }
+ };
+ 
+-//
+-// Audio module notification device id.
+-// NOTE: do not use this guid for real driver, generate a new one.
+-//
+-const GUID SpeakerModuleNotificationDeviceId = 
+-{0xC01C987A,0x30A9,0x4DB7,0x8D,0x69,0x69,0x6C,0xFF,0x41,0xE4,0xB9};
+-
+ DEFINE_PCAUTOMATION_TABLE_PROP(AutomationSpeakerWaveFilter, PropertiesSpeakerWaveFilter);
  
  //=============================================================================
 diff --git a/audio/sysvad/TabletAudioSample/minipairs.h b/audio/sysvad/TabletAudioSample/minipairs.h
-index 0d00f5a..917fed4 100644
+index 8edd3ac..ed4ebc9 100644
 --- a/audio/sysvad/TabletAudioSample/minipairs.h
 +++ b/audio/sysvad/TabletAudioSample/minipairs.h
-@@ -510,9 +510,6 @@ static
+@@ -139,23 +139,14 @@ const SYSVAD_DEVPROPERTY SysvadWaveFilterInterfacePropertiesCapture[] =
+ //
+ 
+ /*********************************************************************
+-* Topology/Wave bridge connection for speaker (internal)             *
+-*                                                                    *
+-*              +------+                +------+                      *
+-*              | Wave |                | Topo |                      *
+-*              |      |                |      |                      *
+-* System   --->|0    2|---> Loopback   |      |                      *
+-*              |      |                |      |                      *
+-* Offload  --->|1    3|--------------->|0    1|---> Line Out         *
+-*              |      |                |      |                      *
+-*              +------+                +------+                      *
++* Volume Tools system render -> DAC -> topology -> speakers           *
+ *********************************************************************/
+ static
+ PHYSICALCONNECTIONTABLE SpeakerTopologyPhysicalConnections[] =
+ {
+     {
+         KSPIN_TOPO_WAVEOUT_SOURCE,  // TopologyIn
+-        KSPIN_WAVE_RENDER_SOURCE,   // WaveOut
++        KSPIN_WAVE_RENDER3_SOURCE,   // WaveOut
+         CONNECTIONTYPE_WAVE_OUTPUT
+     }
+ };
+@@ -180,10 +171,7 @@ ENDPOINT_MINIPAIR SpeakerMiniports =
+     SIZEOF_ARRAY(SpeakerPinDeviceFormatsAndModes),
+     SpeakerTopologyPhysicalConnections,
+     SIZEOF_ARRAY(SpeakerTopologyPhysicalConnections),
+-    ENDPOINT_OFFLOAD_SUPPORTED,
+-    SpeakerModulesWaveFilter, 
+-    SIZEOF_ARRAY(SpeakerModulesWaveFilter),
+-    &SpeakerModuleNotificationDeviceId,
++    ENDPOINT_NO_FLAGS
+ };
+ 
+ /*********************************************************************
+@@ -510,9 +498,6 @@ static
  PENDPOINT_MINIPAIR  g_RenderEndpoints[] = 
  {
      &SpeakerMiniports,
@@ -451,7 +823,7 @@ index 0d00f5a..917fed4 100644
  };
  
  #define g_cRenderEndpoints  (SIZEOF_ARRAY(g_RenderEndpoints))
-@@ -524,13 +521,10 @@ PENDPOINT_MINIPAIR  g_RenderEndpoints[] =
+@@ -524,13 +509,10 @@ PENDPOINT_MINIPAIR  g_RenderEndpoints[] =
  static
  PENDPOINT_MINIPAIR  g_CaptureEndpoints[] = 
  {
@@ -468,9 +840,45 @@ index 0d00f5a..917fed4 100644
  //=============================================================================
  //
 diff --git a/audio/sysvad/adapter.cpp b/audio/sysvad/adapter.cpp
-index 0f44c59..28bdeac 100644
+index de09a51..2eb6d3c 100644
 --- a/audio/sysvad/adapter.cpp
 +++ b/audio/sysvad/adapter.cpp
+@@ -250,7 +250,7 @@ DRIVER_DISPATCH PnpHandler;
+ // DoNotCreateDataFiles (DWORD) = 0 to override this default.
+ //
+ DWORD g_DoNotCreateDataFiles = 1;  // default is off.
+-DWORD g_DisableToneGenerator = 0;  // default is to generate tones.
++DWORD g_DisableToneGenerator = 1;
+ UNICODE_STRING g_RegistryPath;      // This is used to store the registry settings path for the driver
+ 
+ 
+@@ -260,7 +260,7 @@ UNICODE_STRING g_RegistryPath;      // This is used to store the registry settin
+ // default. Use the registry value DisableBthScoBypass (DWORD) > 0 to override 
+ // this default.
+ //
+-DWORD g_DisableBthScoBypass = 0;   // default is SCO bypass enabled.
++DWORD g_DisableBthScoBypass = 1;
+ #endif // SYSVAD_BTH_BYPASS
+ 
+ #ifdef SYSVAD_USB_SIDEBAND
+@@ -269,7 +269,7 @@ DWORD g_DisableBthScoBypass = 0;   // default is SCO bypass enabled.
+ // default. Use the registry value DisableUsbSideband (DWORD) > 0 to override 
+ // this default.
+ //
+-DWORD g_DisableUsbSideband = 0;   // default is USB bypass enabled.
++DWORD g_DisableUsbSideband = 1;
+ #endif // SYSVAD_USB_SIDEBAND
+ 
+ #ifdef SYSVAD_A2DP_SIDEBAND
+@@ -278,7 +278,7 @@ DWORD g_DisableUsbSideband = 0;   // default is USB bypass enabled.
+ // default. Use the registry value DisableA2dpSideband (DWORD) > 0 to override 
+ // this default.
+ //
+-DWORD g_DisableA2dpSideband = 0; // default is A2DP bypass enabled.
++DWORD g_DisableA2dpSideband = 1;
+ #endif
+ 
+ //-----------------------------------------------------------------------------
 @@ -903,6 +903,12 @@ InstallAllCaptureFilters(
      _In_ PADAPTERCOMMON _pAdapterCommon
      )
@@ -492,16 +900,3 @@ index 0f44c59..28bdeac 100644
  }
  
  #ifdef _USE_SingleComponentMultiFxStates
-diff --git a/audio/sysvad/basetopo.cpp b/audio/sysvad/basetopo.cpp
-index 1ceb414..9fe0c41 100644
---- a/audio/sysvad/basetopo.cpp
-+++ b/audio/sysvad/basetopo.cpp
-@@ -348,7 +348,7 @@ Return Value:
-     // Validate node
-     // This property is only valid for WAVEIN_MUX node.
-     //
--    // TODO if (WAVEIN_MUX == PropertyRequest->Node)
-+    if (WAVEIN_MUX == PropertyRequest->Node) { /* Add processing here */ }
-     {
-         if (PropertyRequest->ValueSize >= sizeof(ULONG))
-         {

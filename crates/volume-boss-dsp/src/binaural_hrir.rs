@@ -627,15 +627,18 @@ pub fn synthesize_directional_hrir(
     let itd_samples = itd_s * sr;
     let (delay_l, delay_r) = if itd_samples >= 0.0 {
         // Sound came from left -> delay right ear
-        (0.0, itd_samples.min(60.0))
+        (0.0, itd_samples.min(MAX_ITD_SAMPLES))
     } else {
-        ((-itd_samples).min(60.0), 0.0)
+        ((-itd_samples).min(MAX_ITD_SAMPLES), 0.0)
     };
 
     (h_l, h_r, delay_l, delay_r)
 }
 
-const CONVOLVER_RING: usize = 128; // power-of-2 (>= HRIR_TAPS + max fractional delay)
+// At 384 kHz even the largest current head (112 mm) needs < 323 delay samples.
+// Keep the complete filter tail and one sample for fractional interpolation.
+const CONVOLVER_RING: usize = 512;
+const MAX_ITD_SAMPLES: f32 = (CONVOLVER_RING - HRIR_TAPS - 1) as f32;
 const CONVOLVER_MASK: usize = CONVOLVER_RING - 1;
 
 /// Per-channel directional HRIR convolver with fractional-sample Woodworth ITD.
@@ -701,8 +704,7 @@ impl DirectionalHrirFilter {
         if x != 0.0 {
             self.remaining = CONVOLVER_RING;
         } else if self.remaining == 0 {
-            // All 128 samples are zero, including the full 64-tap, 60-frame
-            // delay and fractional tail. Never gate quiet nonzero input.
+            // Only skip an empty history, even after a rate or profile change.
             return (0., 0.);
         } else {
             self.remaining -= 1;
@@ -915,6 +917,16 @@ impl Multichannel71BinauralEngine {
         frame: &[f32; NUM_7_1_CHANNELS],
         params: BinauralRenderParams,
     ) -> (f32, f32) {
+        self.process_with_center_pan(frame, params, 0.0)
+    }
+
+    #[inline]
+    pub(crate) fn process_with_center_pan(
+        &mut self,
+        frame: &[f32; NUM_7_1_CHANNELS],
+        params: BinauralRenderParams,
+        pan: f32,
+    ) -> (f32, f32) {
         self.ensure_configured(params.sample_rate, params.profile);
 
         let fl = if frame[CH_FL].is_finite() {
@@ -961,6 +973,9 @@ impl Multichannel71BinauralEngine {
         let (fl_l, fl_r) = self.speaker_hrirs[CH_FL].process_mono(fl);
         let (fr_l, fr_r) = self.speaker_hrirs[CH_FR].process_mono(fr);
         let (fc_l, fc_r) = self.speaker_hrirs[CH_FC].process_mono(fc);
+        // Steer the real dialogue feed before summing. Do not pan the whole bed or the LFE.
+        let pan = pan.clamp(-1., 1.);
+        let (fc_l, fc_r) = (fc_l * (1. - pan).sqrt(), fc_r * (1. + pan).sqrt());
         let (bl_l, bl_r) = self.speaker_hrirs[CH_BL].process_mono(bl);
         let (br_l, br_r) = self.speaker_hrirs[CH_BR].process_mono(br);
         let (sl_l, sl_r) = self.speaker_hrirs[CH_SL].process_mono(sl);
@@ -997,4 +1012,32 @@ pub fn downmix_7_1_to_stereo_itu(frame: &[f32; NUM_7_1_CHANNELS]) -> (f32, f32) 
     let l = g(CH_FL) + center + lfe + g(CH_SL) * SQRT_HALF + g(CH_BL) * 0.5;
     let r = g(CH_FR) + center + lfe + g(CH_SR) * SQRT_HALF + g(CH_BR) * 0.5;
     (l, r)
+}
+
+#[cfg(test)]
+mod steering_tests {
+    use super::*;
+
+    #[test]
+    fn center_pan_steers_dialogue_and_leaves_lfe_alone() {
+        let energy = |channel: usize, pan: f32| {
+            let mut engine = Multichannel71BinauralEngine::default();
+            let mut result = [0.0f32; 2];
+            for i in 0..512 {
+                let mut input = [0.; NUM_7_1_CHANNELS];
+                if i == 0 { input[channel] = 0.5; }
+                let (l, r) = engine.process_with_center_pan(
+                    &input, BinauralRenderParams { room_wet: 0., ..Default::default() }, pan,
+                );
+                result[0] += l * l;
+                result[1] += r * r;
+            }
+            result
+        };
+        let left = energy(CH_FC, -1.);
+        let right = energy(CH_FC, 1.);
+        assert!(left[0] > 0. && right[1] > 0.);
+        assert_eq!((left[1], right[0]), (0., 0.));
+        assert_eq!(energy(CH_LFE, -1.), energy(CH_LFE, 1.));
+    }
 }

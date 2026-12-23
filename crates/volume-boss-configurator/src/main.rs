@@ -16,7 +16,6 @@ mod windows_configurator {
     use std::mem::transmute;
     use std::os::windows::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
-    use std::process::Command;
     use std::sync::OnceLock;
 
     use std::net::IpAddr;
@@ -69,15 +68,15 @@ mod windows_configurator {
                 let exe_inf = env::current_exe()
                     .map_err(|error| error.to_string())?
                     .with_file_name("driver")
-                    .join("ComponentizedAudioSample.inf");
+                    .join("VolumeToolsAudio.inf");
                 let pf_inf = PathBuf::from(
-                    r"C:\Program Files\Volume Tools\driver\ComponentizedAudioSample.inf",
+                    r"C:\Program Files\Volume Tools\driver\VolumeToolsAudio.inf",
                 );
                 let local_inf = env::var_os("LOCALAPPDATA").map(|root| {
                     PathBuf::from(root)
                         .join("Volume Tools")
                         .join("driver")
-                        .join("ComponentizedAudioSample.inf")
+                        .join("VolumeToolsAudio.inf")
                 });
                 let inf = explicit_inf
                     .or_else(|| exe_inf.is_file().then_some(exe_inf.clone()))
@@ -623,62 +622,8 @@ mod windows_configurator {
             let _ = set_filtered_dns(DnsProvider::Off);
         }
         let control_path = control_file_path()?;
-        uninstall_virtual_audio_driver()?;
-        remove_control_file_and_dir(&control_path);
-        Ok(())
-    }
-
-    fn driver_packages_from_pnputil(output: &str) -> Vec<String> {
-        let mut current = None::<String>;
-        let mut matches = Vec::new();
-        for line in output.lines() {
-            for token in line.split_whitespace() {
-                let candidate =
-                    token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '.');
-                let lower = candidate.to_ascii_lowercase();
-                if lower.len() > 7
-                    && lower.starts_with("oem")
-                    && lower.ends_with(".inf")
-                    && lower[3..lower.len() - 4]
-                        .chars()
-                        .all(|ch| ch.is_ascii_digit())
-                {
-                    current = Some(lower);
-                }
-            }
-            if line
-                .to_ascii_lowercase()
-                .contains("componentizedaudiosample.inf")
-                && let Some(package) = current.take()
-                && !matches.contains(&package)
-            {
-                matches.push(package);
-            }
-        }
-        matches
-    }
-
-    fn uninstall_virtual_audio_driver() -> io::Result<()> {
         crate::driver::remove_devices()?;
-        let output = Command::new("pnputil.exe")
-            .args(["/enum-drivers", "/class", "Media"])
-            .output()?;
-        if !output.status.success() {
-            return Err(io::Error::other(
-                "could not enumerate audio driver packages",
-            ));
-        }
-        let listing = String::from_utf8_lossy(&output.stdout);
-        for package in driver_packages_from_pnputil(&listing) {
-            let status = Command::new("pnputil.exe")
-                .args(["/delete-driver", &package, "/uninstall", "/force"])
-                .status()?;
-            if !status.success() && status.code() != Some(3010) {
-                return Err(io::Error::other(format!(
-                    "could not remove Volume Tools virtual audio driver {package}"
-                )));
-            }
-        }
+        remove_control_file_and_dir(&control_path);
         Ok(())
     }
 
@@ -766,12 +711,6 @@ mod windows_configurator {
             assert_eq!(sanitize_dns_backup_v4("94.140.14.14, 94.140.15.15"), "");
             assert_eq!(sanitize_dns_backup_v4("8.8.8.8,8.8.4.4"), "8.8.8.8,8.8.4.4");
             assert_eq!(sanitize_dns_backup_v4("1.1.1.1,1.0.0.1"), "");
-        }
-
-        #[test]
-        fn virtual_audio_driver_package_is_found_in_localized_pnputil_output() {
-            let listing = "Yayimlanan Ad: oem26.inf\nOrijinal Ad: componentizedaudiosample.inf\n\nPublished Name: oem72.inf\nOriginal Name: hdx.inf";
-            assert_eq!(driver_packages_from_pnputil(listing), ["oem26.inf"]);
         }
 
         #[test]

@@ -276,6 +276,8 @@ fn render_amp_settings_body(
         format!("{:.1} kHz · f32 PCM · {} in → {} out",
             telemetry.sample_rate_hz as f64 / 1000.,
             telemetry.capture_channels, telemetry.render_channels)
+    } else if !volume_tools_router::route_running() {
+        volume_tools_router::route_diagnostic()
     } else { "Waiting for audio".to_owned() };
     let renderer = if !connected {
         "Idle".to_owned()
@@ -4428,7 +4430,7 @@ impl VolumeToolsApp {
                             .map(|(name, _)| *name)
                             .unwrap_or("Off");
 
-                        let (stage_rect, _) = ui.allocate_exact_size(
+                        let (stage_rect, stage_response) = ui.allocate_exact_size(
                             preview_size,
                             egui::Sense::hover(),
                         );
@@ -4453,6 +4455,20 @@ impl VolumeToolsApp {
                         );
                         stage_ui.set_clip_rect(ui.clip_rect().intersect(stage_rect));
                         self.stage.editor(&mut stage_ui, self.sound_3d_enabled);
+
+                        #[cfg(windows)]
+                        if self.sound_3d_enabled && (!self.routing_enabled || !volume_tools_router::route_running()) {
+                            let reason = if self.routing_enabled {
+                                volume_tools_router::route_diagnostic()
+                            } else {
+                                "Audio engine is off".to_owned()
+                            };
+                            stage_response.on_hover_text(format!("{reason}. Changes are saved without processing system audio."));
+                            let badge = egui::Rect::from_min_size(stage_rect.left_top() + Vec2::splat(4.), Vec2::new(101., 17.));
+                            ui.painter().rect_filled(badge, 4., theme_colors(oled).0);
+                            ui.painter().text(badge.center(), egui::Align2::CENTER_CENTER,
+                                "No system audio", egui::FontId::proportional(11.), GOLD);
+                        }
 
                         let gear_center = stage_rect.right_top() + Vec2::new(-14.,14.);
                         let gear = ui.interact(egui::Rect::from_center_size(gear_center,Vec2::splat(24.)),

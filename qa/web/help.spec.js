@@ -13,6 +13,16 @@ for (const file of ['faq', 'privacy']) {
       await page.goto(pathToFileURL(path.resolve('assets', file + '.html')).href);
       await expect(page.getByRole('heading', { level: 1 })).toContainText('Volume Tools');
       await expect(page.getByRole('heading', { level: 2 })).toHaveCount(9);
+      const body = page.locator('body');
+      for (const phrase of [
+        'working Volume Tools virtual output', 'This installer does not install the driver',
+        'without processing system audio', 'main 3D Sound switch', 'gear in the upper-right',
+        'Amp controls restoration', '+100 dB before linked peak protection',
+        'Shared WASAPI is tried first', 'fallback if supported', 'Code 52', 'low device volume'
+      ]) {
+        await expect(body).toContainText(phrase);
+      }
+      await expect(body).not.toContainText(/play audio file|click\s+studio|\+50 dB|±0\.995|600%–1000%|RAW APO bypass/i);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       expect(overflow).toBeLessThanOrEqual(1);
       if (file === 'faq') {
