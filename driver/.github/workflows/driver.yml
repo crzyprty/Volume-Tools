@@ -1,0 +1,74 @@
+name: Windows x64 driver
+on:
+  push:
+    branches: [main]
+    tags: ['v*-preview.*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build and validate the WDK package
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $env:LINK = '/PDBALTPATH:%_PDB%'
+          ./scripts/build-driver.ps1 -KitVersion 10.0.26100.0
+      - name: Check the unsigned guard and stage only public files
+        shell: pwsh
+        run: |
+          $packages = @(Get-Item target/wdk-*/VolumeToolsAudio)
+          if ($packages.Count -ne 1) { throw 'Expected a single clean build.' }
+          ./scripts/prepare-preview.ps1 -DriverPath $packages[0].FullName
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        with:
+          name: unsigned-preview
+          path: target/preview/VolumeToolsAudio-x64-UNSIGNED.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  preview:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'crzyprty/Volume-Tools-Driver'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: unsigned-preview
+      - name: Publish developer preview from the tagged main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+(\.[0-9]+){3}-preview\.[0-9]+$ ]]
+          [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" == "$GITHUB_SHA" ]]
+          zip=VolumeToolsAudio-x64-UNSIGNED.zip
+          unzip -t "$zip"
+          sha256sum "$zip" > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" "$zip" SHA256SUMS.txt \
+            --verify-tag --prerelease --latest=false \
+            --title "Volume Tools Driver $GITHUB_REF_NAME · UNSIGNED" \
+            --notes "**Developer preview for inspection only. Do not install or change Windows security settings.**
+
+          Windows x64 virtual audio output for stereo, 5.1 and 7.1 PCM routing via WASAPI loopback. This archive includes the unsigned SYS, INF and CAT, license, documentation and policy. No installer or debug symbols. Playback on a normal Windows system has not been verified.
+
+          [Source](https://github.com/$GH_REPO/tree/$GITHUB_SHA) · [Build](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID) · [Code signing policy](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CODE_SIGNING_POLICY.md)
+
+          SignPath Foundation approval is unconfirmed. This preview has no SignPath or Microsoft signature."

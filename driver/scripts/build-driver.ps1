@@ -55,13 +55,37 @@ try {
     $src = Join-Path $work 'audio/sysvad'
     $rc = Join-Path $src 'TabletAudioSample/TabletAudioSample.rc'
     $resource = [IO.File]::ReadAllText($rc).Replace('Microsoft Virtual Audio Tablet Sample Driver','Volume Tools Virtual Audio').Replace('TabletAudioSample.sys','VolumeToolsAudio.sys')
-    [IO.File]::WriteAllText($rc, $resource)
+    $inf = Join-Path $root 'package/VolumeToolsAudio.inf'
+    if ([IO.File]::ReadAllText($inf) -notmatch '(?m)^DriverVer=[0-9/]+,(\d+\.\d+\.\d+\.\d+)\r?$') {
+        throw 'Expected a four-part DriverVer in VolumeToolsAudio.inf.'
+    }
+    $version = $Matches[1]
+    # Preserve the upstream copyright while replacing the DDK sample identity.
+    $metadata = @"
+#undef VER_PRODUCTNAME_STR
+#undef VER_COMPANYNAME_STR
+#undef VER_PRODUCTVERSION
+#undef VER_PRODUCTVERSION_STR
+#undef VER_FILEVERSION
+#undef VER_FILEVERSION_STR
+#define VER_PRODUCTNAME_STR "Volume Tools Driver"
+#define VER_COMPANYNAME_STR "All Tools"
+#define VER_PRODUCTVERSION $($version.Replace('.', ','))
+#define VER_PRODUCTVERSION_STR "$version"
+#include "common.ver"
+"@
+    [IO.File]::WriteAllText($rc, $resource.Replace('#include "common.ver"', $metadata))
     $flags = @('/nologo','/m:3','/v:m','/p:Platform=x64','/p:Configuration=Release','/p:SignMode=Off',
         "/p:WindowsTargetPlatformVersion=$KitVersion",'/p:KMDF_VERSION_MINOR=15')
     Invoke-DriverTool msbuild.exe (@("$src/EndpointsCommon/EndpointsCommon.vcxproj") + $flags)
     Invoke-DriverTool msbuild.exe (@("$src/TabletAudioSample/TabletAudioSample.vcxproj",'/p:TargetName=VolumeToolsAudio') + $flags)
     Copy-Item -LiteralPath "$src/TabletAudioSample/x64/Release/VolumeToolsAudio.sys" -Destination $package
-    Copy-Item -LiteralPath "$root/package/VolumeToolsAudio.inf" -Destination $package
+    $info = (Get-Item -LiteralPath "$package/VolumeToolsAudio.sys").VersionInfo
+    if ($info.ProductName -ne 'Volume Tools Driver' -or $info.CompanyName -ne 'All Tools' -or
+        $info.FileVersionRaw.ToString() -ne $version -or $info.ProductVersionRaw.ToString() -ne $version) {
+        throw "Unexpected SYS metadata for driver $version."
+    }
+    Copy-Item -LiteralPath $inf -Destination $package
     Invoke-DriverTool $infverif @('/w',"$package/VolumeToolsAudio.inf")
     Invoke-DriverTool $inf2cat @("/driver:$package",'/os:10_VB_X64,10_CO_X64,10_NI_X64,10_GE_X64')
     if (!(Test-Path -LiteralPath "$package/VolumeToolsAudio.cat")) { throw 'No catalog generated.' }

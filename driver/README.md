@@ -1,6 +1,12 @@
 # Volume Tools virtual output for Windows x64
 
-**Status on 23 December 2026** — Version 2.0.1.0 builds and passes the WDK package checks. It has no Microsoft signature or normal-mode playback result. The desktop installer contains no driver. Track [issue #1](https://github.com/crzyprty/Volume-Tools/issues/1), the [signing plan](signing.md) and the [code-signing policy](CODE_SIGNING_POLICY.md).
+**Unsigned developer preview 2.0.1.1. Do not install.** The driver creates a virtual audio output for routing stereo, 5.1 and 7.1 PCM through WASAPI loopback. Microsoft signing and normal-mode playback tests remain open. The desktop installer contains no driver. Track [issue #1](https://github.com/crzyprty/Volume-Tools/issues/1), the [signing plan](signing.md) and the [Code signing policy](CODE_SIGNING_POLICY.md).
+
+## Developer downloads
+
+[Releases](https://github.com/crzyprty/Volume-Tools-Driver/releases) hosts inspection builds. Check the ZIP against SHA256SUMS.txt before inspecting its contents. A matching hash verifies file integrity only. Keep Windows security settings enabled.
+
+[GitHub Actions](https://github.com/crzyprty/Volume-Tools-Driver/actions/workflows/driver.yml) builds on Windows Server 2022 with WDK 10.0.26100.0. Pushes to main and pull requests run checks only. To publish an unsigned preview, the maintainer reviews the successful main build and tags that exact commit with the INF version and a preview counter, such as `v2.0.1.1-preview.1`. The workflow validates the package, checks that production verification rejects it and excludes PDBs, submission CABs and logs. Signing requires separate review.
 
 ## License and signing
 
@@ -33,7 +39,7 @@ Use x64 Developer PowerShell with Git, MSBuild, the C++ toolset, Windows SDK and
 scripts/build-driver.ps1
 ```
 
-The script fetches the pinned revision into `target/driver-cache`, exports a fresh source tree under `target/wdk-*`, checks and applies the patch, builds with signing disabled, and runs InfVerif and Inf2Cat. It packages SYS, INF, CAT and matching PDB in one subdirectory of `VolumeToolsAudio-unsigned.cab`, then extracts and hashes all four members. Build products and symbols stay local. Paths and debug information in PDBs may be private. The script never installs a device, uploads files or changes security settings.
+The script fetches the pinned revision into `target/driver-cache`, exports a fresh source tree under `target/wdk-*`, checks and applies the patch, builds with signing disabled, and runs InfVerif and Inf2Cat. It packages SYS, INF, CAT and matching PDB in one subdirectory of `VolumeToolsAudio-unsigned.cab`, then extracts and hashes all four members. Paths and debug information in PDBs may be private. The build script never installs a device, uploads files or changes security settings. Timestamps and debug information can change file hashes between builds.
 
 ## Check a returned package
 

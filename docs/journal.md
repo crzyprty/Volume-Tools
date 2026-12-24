@@ -2,6 +2,19 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 25 Aralık 2026 · Sürücü derlemesi ve imzasız geliştirici ön sürümü
+
+**Kapsam** — Ana dalda `git fetch origin`, `git status -sb` ve geçmiş karşılaştırmasıyla temiz `faf1052` ve [önceki başarılı çalışma](https://github.com/crzyprty/Volume-Tools/actions/runs/51652443159) doğrulandı. [Sürücü deposu](https://github.com/crzyprty/Volume-Tools-Driver) başlangıçta `8429ee3` üzerindeydi. `driver/.github/workflows/driver.yml` Windows 2022 ve WDK 26100 ile derler. Ön sürüm yayınlama işi yalnız sürümle eşleşen ön sürüm etiketinde ve güncel ana dalda çalışır. `driver/scripts/` içindeki derleme, doğrulama ve ön sürüm betikleri, INF, README, imza politikası ve [Türkçe yönerge](surucu-imzalama.md) güncellendi. Ana depodaki `scripts/build-driver.ps1` da aynı betiğe yönlendirildi. Çıktılar `driver/target/` altına yazılıyor.
+
+**Sınamalar** — SYS üzerinde örnek DDK adı ve 10.0.10011.16384 sürümü bulundu. Ürün adı ve dosya sürümü yeni INF ile eşleştirildi. INF UTF-16 olarak korundu. İki giriş noktasıyla VS 18 ve WDK 28000 üzerinde derleme, InfVerif, Inf2Cat ve dört CAB üyesinin denetimi geçti. `verify-driver.ps1` ve `prepare-preview.ps1` değiştirilmiş INF'yi reddetti. Yanlış etiket de reddedildi. `./.agents/qa.ps1 prepare`, `./scripts/prepare-ort.ps1` ve `./.agents/qa.ps1 rust` başarılı. Test hedefleri toplamı 460 geçti, 59 atlandı, 0 başarısız. `./.agents/qa.ps1 setup` ile DSP öz sınaması ve paketleme geçti. Kullanılmayan kod uyarıları sürüyor. `Get-FileHash` ve `Get-AuthenticodeSignature` ile yerel 1.3.11.0 kurulumları kontrol edildi. Uygulama sürümü yayımlanmadı.
+
+- İmzasız kurulum SHA-256 `268661E0F7A4A78DB61C7F26E198AAA3D1126FF04D2A510F3A73619E4BAFEEF8`
+- Yerel test imzalı kurulum SHA-256 `5008AB03322738516A8CB10AAF06A04B8B9E0F6F0AAD54BE8DBC94CE88CAF982`
+
+**Yayın** — [Ana dal](https://github.com/crzyprty/Volume-Tools-Driver/actions/runs/51683519438) ve [etiket derlemesi](https://github.com/crzyprty/Volume-Tools-Driver/actions/runs/51683695350) başarılı. [v2.0.1.1-preview.1](https://github.com/crzyprty/Volume-Tools-Driver/releases/tag/v2.0.1.1-preview.1) etiketi `cf576d9088f76b598c5b194dd2f47e347940da7f` kaynağına bağlı. Geçici DNS hatasından sonra GitHub API tekrar sorgulandı. İndirilen 83.544 baytlık ZIP'in SHA-256 değeri `D48222C8836FFC8FDDAB621E5BDE4EB0D3F85ACBEA5EDDEF6844805AABFC70F8` hem API hem özet dosyasıyla eşleşti. Yedi dosya, INF, SYS adı, sürüm ve mutlak PDB yolunun bulunmadığı denetlendi. Üretim denetimi imzasız paketi reddetti.
+
+**Devam** — Başvurunun gönderildiği ve SignPath uygunluğu doğrulanmadı. Microsoft donanım imzası, temiz makinede normal güvenlik ayarlarıyla yükleme ve fiziksel ses sınamaları bekliyor. Sürücü kurulmadı, önyükleme ayarları değiştirilmedi.
+
 ## 24 Aralık 2026 · PolyForm Shield lisansını ana dala taşıma
 
 ## 24 Aralık 2026 · Sürücüyü ayrı MS-PL imza deposuna hazırlama

@@ -7,6 +7,11 @@ foreach ($ext in 'inf','sys','cat') {
         throw "Missing VolumeToolsAudio.$ext."
     }
 }
+$reviewed = Join-Path $PSScriptRoot '../package/VolumeToolsAudio.inf'
+if (![Linq.Enumerable]::SequenceEqual([IO.File]::ReadAllBytes($reviewed),
+        [IO.File]::ReadAllBytes((Join-Path $driver 'VolumeToolsAudio.inf')))) {
+    throw 'The supplied INF differs from the reviewed INF.'
+}
 $tool = Get-Command signtool.exe -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1 -ExpandProperty Source
 if (!$tool) {

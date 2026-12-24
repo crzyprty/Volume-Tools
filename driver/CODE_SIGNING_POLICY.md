@@ -1,16 +1,18 @@
 # Code signing policy
 
-Volume Tools Driver is requesting free code signing provided by SignPath.io,
-with a certificate supplied by SignPath Foundation. Approval is not granted yet.
+Volume Tools Driver is evaluating the [SignPath Foundation program](https://signpath.org/terms).
+The intended attribution upon approval is “Free code signing provided by
+[SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)”.
+No approval or signature is confirmed. Microsoft kernel signing remains a separate requirement.
 Until approval, every build from this repository is an unsigned candidate and
 must not be distributed as ready for normal Windows installation.
 
 ## Source and build
 
-- The public source repository is the canonical source for signed artifacts.
+- [Volume Tools Driver](https://github.com/crzyprty/Volume-Tools-Driver) contains the build scripts, device INF and modifications to [Microsoft SysVAD](https://github.com/microsoft/Windows-driver-samples/tree/d49bb7d72f3651952b2b6e4ad28d14fe2247eb69/audio/sysvad). It applies a patch to pinned upstream source. SignPath eligibility for this approach has not been confirmed.
 - A signed artifact must be produced from a reviewed commit on the default
   branch by a repeatable build.
-- The build output must contain the reviewed INF, SYS, CAT and matching PDB.
+- The private submission package must contain the reviewed INF, SYS, CAT and matching PDB. Public previews exclude symbols and submission packages.
 - The maintainer reviews the commit, build log and returned signature before
   release.
 
@@ -24,8 +26,13 @@ never presented as production releases.
 
 ## Roles and privacy
 
-The repository maintainer approves source commits and releases. SignPath.io
-and SignPath Foundation operate the signing service and certificate under their
-own policies. Only project metadata, source revisions, build output and the
-minimum account information required by that service may be submitted. Private
-keys, passwords, tax documents and personal files are never committed here.
+The maintainer [@crzyprty](https://github.com/crzyprty) is the committer, reviewer
+and release approver. Signing requires multi-factor authentication for repository
+and signing service access and manual approval of each signing request.
+
+The driver processes audio locally. It has no network telemetry and sends no
+audio or personal information to remote systems. Applications using Windows
+loopback can access the shared audio mix. Their own privacy policies apply.
+The build fetches Microsoft source from GitHub. Public builds and downloads
+are subject to [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+Private keys, passwords, tax documents and personal files must stay out of the repository.
