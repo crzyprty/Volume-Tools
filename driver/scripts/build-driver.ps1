@@ -18,6 +18,13 @@ function Invoke-DriverTool([string]$Program, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Program failed with exit code $LASTEXITCODE" }
 }
 
+function Get-FileSha256([string]$Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($Path)
+    try { return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '') }
+    finally { $stream.Dispose(); $sha.Dispose() }
+}
+
 try {
     $null = Get-Command msbuild.exe,git.exe
     foreach ($tool in $infverif,$inf2cat) {
@@ -38,9 +45,10 @@ try {
     # Export the pinned tree, ignoring all previous builds and working tree changes.
     $archive = Join-Path $work 'sysvad.zip'
     Invoke-DriverTool git @('-c','core.autocrlf=false','-C',$cache,'archive','--format=zip',"-o",$archive,$revision,'audio/sysvad')
-    Expand-Archive -LiteralPath $archive -DestinationPath $work
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, $work)
     Invoke-DriverTool git @('init','-q',$work)
-    $patch = Join-Path $root 'driver/sysvad-local.patch'
+    $patch = Join-Path $root 'sysvad-local.patch'
     Invoke-DriverTool git @('-c','core.autocrlf=true','-C',$work,'apply','--check',$patch)
     Invoke-DriverTool git @('-c','core.autocrlf=true','-C',$work,'apply',$patch)
 
@@ -73,17 +81,19 @@ try {
         $null = New-Item -ItemType Directory -Path 'cab-check'
         Invoke-DriverTool expand.exe @('-F:*','VolumeToolsAudio-unsigned.cab','cab-check')
         foreach ($file in Get-ChildItem -LiteralPath $package -File) {
-            $copy = Join-Path 'cab-check/VolumeToolsAudio' $file.Name
-            if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $copy).Hash) {
+            $copy = Join-Path $work "cab-check/VolumeToolsAudio/$($file.Name)"
+            if ((Get-FileSha256 $file.FullName) -ne (Get-FileSha256 $copy)) {
                 throw "CAB integrity check failed for $($file.Name)"
             }
         }
-        Get-FileHash -LiteralPath 'VolumeToolsAudio-unsigned.cab' -Algorithm SHA256
+        Write-Host "CAB SHA256 $(Get-FileSha256 (Join-Path $work 'VolumeToolsAudio-unsigned.cab'))"
     } finally {
         Pop-Location
     }
     Write-Host "Unsigned candidate, not for installation: $package"
-    Get-ChildItem -LiteralPath $package -File | Get-FileHash -Algorithm SHA256
+    Get-ChildItem -LiteralPath $package -File | ForEach-Object {
+        Write-Host "$($_.Name) SHA256 $(Get-FileSha256 $_.FullName)"
+    }
 } finally {
     $env:WDKContentRoot = $previousKit
 }

@@ -1,6 +1,6 @@
 # Volume Tools virtual output for Windows x64
 
-**Status on 23 December 2026** — Version 2.0.1.0 builds and passes the WDK package checks. It has no Microsoft signature or normal-mode playback result. The desktop installer contains no driver. Track [issue #1](https://github.com/crzyprty/Volume-Tools/issues/1) and the [signing plan](signing.md).
+**Status on 23 December 2026** — Version 2.0.1.0 builds and passes the WDK package checks. It has no Microsoft signature or normal-mode playback result. The desktop installer contains no driver. Track [issue #1](https://github.com/crzyprty/Volume-Tools/issues/1), the [signing plan](signing.md) and the [code-signing policy](CODE_SIGNING_POLICY.md).
 
 ## License and signing
 
