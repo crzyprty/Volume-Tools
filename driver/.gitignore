@@ -1,0 +1,12 @@
+target/
+*.cab
+*.cat
+*.pdb
+*.sys
+*.exe
+*.dll
+*.key
+*.pfx
+*.p12
+*.cer
+*.log
