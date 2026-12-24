@@ -1,12 +1,14 @@
 # Volume Tools
 
+**Source available under [PolyForm Shield 1.0.0](LICENSE)** · [Licensing guide in Turkish](docs/lisanslama.md)
+
 Windows x64 desktop audio controls written in Rust. The app includes a 3D stage, equalizer, local and online speech translation, speech synthesis, wallpaper and display controls.
 
 [Latest installer](https://github.com/crzyprty/Volume-Tools/releases/latest) · [Build status](https://github.com/crzyprty/Volume-Tools/actions/workflows/release.yml) · [Çalışma günlüğü](docs/journal.md) · [Komut günlüğü](docs/console.md) · [AI handoff](AGENTS.md)
 
 ## Licensing and distribution
 
-New original application work by All Tools after `bb86f72` is source-available under [PolyForm Shield 1.0.0](LICENSE). The terms restrict competing products, including hosted services. Noncompeting commercial use is possible. The [earlier MIT grant](licenses/Volume-Tools-MIT.txt) continues for previously released code. The [SysVAD driver](driver/README.md) uses [MS-PL](licenses/Microsoft-driver.txt). See the [licensing checklist](docs/lisanslama.md) before distribution, including the outstanding eSpeak NG review. Models have separate terms.
+[PolyForm Shield 1.0.0](LICENSE) covers the original application, tools, tests and documentation provided by All Tools in this revision. The terms restrict competing products, including hosted services. Noncompeting commercial use is possible. The [earlier MIT grant](licenses/Volume-Tools-MIT.txt) continues for previously released code. The [SysVAD driver](driver/README.md) uses [MS-PL](licenses/Microsoft-driver.txt). See the [licensing checklist](docs/lisanslama.md) before distribution, including the outstanding eSpeak NG review. Models have separate terms.
 
 ## Windows audio
 

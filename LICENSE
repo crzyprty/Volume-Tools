@@ -2,9 +2,10 @@ Volume Tools - licensing scope
 
 Required Notice: Copyright (c) 2026 All Tools
 
-The PolyForm Shield License 1.0.0 below applies to new, original Volume
-Tools application code and documentation provided by All Tools after
-commit bb86f723181ac6a1e66b16c0900e3465bb2d39b3, unless otherwise marked.
+Unless otherwise specified, All Tools offers its original Volume Tools
+application code, development tools, tests and documentation in this
+revision under the PolyForm Shield License 1.0.0 below. This policy
+takes effect after commit bb86f723181ac6a1e66b16c0900e3465bb2d39b3.
 
 Prior grants remain in effect. Material previously made available under
 MIT, including the original application code through the commit above,

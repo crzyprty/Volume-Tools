@@ -1,6 +1,7 @@
 {
   "name": "volume-tools-web-qa",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": { "test": "playwright test qa/web --workers=1 --reporter=line" },
   "devDependencies": { "@playwright/test": "1.66.1" }
 }

@@ -4,14 +4,14 @@
 
 | Kapsam | Koşul |
 | --- | --- |
-| `bb86f723181ac6a1e66b16c0900e3465bb2d39b3` sonrasında All Tools'un sağladığı yeni, özgün uygulama kodu ve belgeler | Aksi belirtilmedikçe [PolyForm Shield 1.0.0](../LICENSE). Rakip ürün veya hizmet sunma sınırı var. |
-| Önceden MIT ile dağıtılmış uygulama kodu, v1.3.11 dahil | [MIT metni ve telif bildirimi](../licenses/Volume-Tools-MIT.txt) korunur. Eski kopyalar için verilmiş haklar sürer. |
+| All Tools’un bu sürümde sağladığı özgün uygulama kodu, geliştirme araçları, testler ve belgeler | Aksi belirtilmedikçe [PolyForm Shield 1.0.0](../LICENSE). Rakip ürün veya hizmet sunma sınırı var. |
+| v1.3.11 ve `bb86f72` sürümüne kadar MIT altında sunulan kod ve belgeler | [MIT metni ve telif bildirimi](../licenses/Volume-Tools-MIT.txt) korunur. Eski kopyalar için verilmiş haklar sürer. |
 | Microsoft SysVAD, yerel sürücü yaması ve INF | [Microsoft Public License](../licenses/Microsoft-driver.txt). Kaynak dağıtımına lisansın tamamını ve mevcut bildirimleri ekleyin. İkili dağıtım için MS-PL ile uyumlu koşullar kullanın. |
 | Harici kütüphaneler, model ağırlıkları, sesler, veri ve yazı tipleri | Bileşenin kendi koşulları geçerlidir. [Üçüncü taraf listesi](../licenses/THIRD_PARTY_NOTICES.txt) ilk başvuru kaynağıdır. |
 
 Kök [LICENSE](../LICENSE) dosyası kapsamı ve tam İngilizce metni içerir. Bu sayfa uygulama rehberidir. Lisans metnine yeni kısıt eklemez.
 
-## Ticaret ve SaaS
+## Ticari kullanım ve SaaS
 
 [PolyForm Shield](https://polyformproject.org/licenses/shield/1.0.0) rakip olmayan ticari kullanıma izin verir. Örneğin bir stüdyonun uygulamayı kendi kayıt işinde kullanması genellikle mümkündür. Yeni kodu alıp eşdeğer bir ses ürününü farklı adla satmak veya aynı işlevi rakip bir bulut hizmeti olarak sunmak rekabet hükmüne girebilir. Ücretsiz rakipler de kapsama girebilir. Lisans tüm yeniden dağıtımları veya her türlü satışı yasaklamaz. Dağıtımda lisans koşullarını veya resmî adresini ve zorunlu bildirimleri aktarın.
 

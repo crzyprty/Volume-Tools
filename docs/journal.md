@@ -2,6 +2,12 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 24 Aralık 2026 · PolyForm Shield lisansını ana dala taşıma
+
+**Karar** — All Tools'un kendi uygulama kodu, araçları, testleri ve belgeleri için varsayılan lisans PolyForm Shield 1.0.0. Önceki MIT izinleri, sürücünün MS-PL lisansı ve harici bileşenlerin koşulları korundu. `9ca965c` hazırlığına ek olarak LICENSE, README, dört Cargo manifesti, npm manifesti ve kilit dosyası, teknik rapor ve lisans rehberi güncellendi. GitHub depo görünürlüğü ve mevcut sürüm etiketleri değişiklik kapsamı dışında.
+
+**Kontrol** — `git fetch origin` ile ana dalın bb86f72 olduğu doğrulandı. Resmî Shield metni, eski MIT metni ve SysVAD lisansı kaynaklarıyla eşleşti. `cargo metadata --locked --no-deps` ile altı Rust paketinin, ayrıca npm ve Inno Setup ayarlarının kök LICENSE dosyasına başvurduğu doğrulandı. `npm ci --ignore-scripts`, `./.agents/qa.ps1 web` (Chrome 6/6) ve `./.agents/qa.ps1 rust` (460 başarılı, 59 atlandı) geçti. Hata görülmedi. İş akışında kurulum yükleme ve yayın için elle onay koşulları kontrol edildi. Gönderimden sonra uzak ağaç ve Windows QA kontrol edilecek. Yeni ikili sürüm planlanmadı.
+
 ## 24 Aralık 2026 · Lisans kapsamı, sürücü imzası ve depo yedeği
 
 **Amaç** — Rakip ürünleri sınırlayan kaynak erişimi koşullarını eski izinlerden ayırmak ve Windows imzasına hazırlığı denetlemek. `git fetch origin` sonrasında taban bb86f72, son Windows QA başarılıydı. Anonim GitHub sorgusu aynı commit'i ve v1.3.11 sürümünü gösterdi. Lisans değişikliği geçmişte edinilmiş kopyaların izinlerini geri almaz.
