@@ -1,4 +1,6 @@
 /target/
+/backups/
+*.bundle
 /dist/
 /2. Beyin/
 /.vs/

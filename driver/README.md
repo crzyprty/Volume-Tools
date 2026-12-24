@@ -2,6 +2,15 @@
 
 **Status on 23 December 2026** — Version 2.0.1.0 builds and passes the WDK package checks. It has no Microsoft signature or normal-mode playback result. The desktop installer contains no driver. Track [issue #1](https://github.com/crzyprty/Volume-Tools/issues/1) and the [signing plan](../docs/surucu-imzalama.md).
 
+## License and signing
+
+The SysVAD sample, local source patch and device INF are distributed under
+the [Microsoft Public License (MS-PL)](../licenses/Microsoft-driver.txt).
+Include the complete license and preserve notices when sharing the driver
+source. Compiled distributions must comply with MS-PL. The application
+license does not replace these terms. A software license does not sign a
+Windows kernel driver. Never install the unsigned submission candidate.
+
 ## Identify the endpoint
 
 | Property | Expected value |

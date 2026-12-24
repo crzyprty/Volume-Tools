@@ -4,6 +4,10 @@ Windows x64 desktop audio controls written in Rust. The app includes a 3D stage,
 
 [Latest installer](https://github.com/crzyprty/Volume-Tools/releases/latest) · [Build status](https://github.com/crzyprty/Volume-Tools/actions/workflows/release.yml) · [Çalışma günlüğü](docs/journal.md) · [Komut günlüğü](docs/console.md) · [AI handoff](AGENTS.md)
 
+## Licensing and distribution
+
+New original application work by All Tools after `bb86f72` is source-available under [PolyForm Shield 1.0.0](LICENSE). The terms restrict competing products, including hosted services. Noncompeting commercial use is possible. The [earlier MIT grant](licenses/Volume-Tools-MIT.txt) continues for previously released code. The [SysVAD driver](driver/README.md) uses [MS-PL](licenses/Microsoft-driver.txt). See the [licensing checklist](docs/lisanslama.md) before distribution, including the outstanding eSpeak NG review. Models have separate terms.
+
 ## Windows audio
 
 System-wide boost, spatial processing and EQ need a functioning Volume Tools virtual output. The installer does not install a driver or change Windows test mode. [The native driver](driver/README.md) now builds as an unsigned candidate. [Microsoft signing and device tests](docs/surucu-imzalama.md) remain open. The Amp panel distinguishes a missing output from a blocked signature (Code 52). Changing the stage while the route is inactive edits its settings without processing system audio. Start at a low playback level.
@@ -37,6 +41,6 @@ The setup script prepares hash-verified Silero VAD and ONNX Runtime inputs and b
 
 ## Maintenance
 
-Start each change from the latest main branch. Record decisions, test failures, repairs and remaining work in [the journal](docs/journal.md). Use [the QA guide](.agents/skills/volume-tools-qa/SKILL.md) for native changes and [the Playwright guide](.agents/skills/volume-tools-web-e2e/SKILL.md) for HTML surfaces. Increment the application and worker versions, both lockfiles, PE metadata and Inno version before publishing a new build. The release workflow checks the installer version and runs after pushes to main. It refuses to replace a previously released tag with another commit. Documentation-only changes do not produce an installer.
+Start each change from the latest main branch. Record decisions, test failures, repairs and remaining work in [the journal](docs/journal.md). Use [the QA guide](.agents/skills/volume-tools-qa/SKILL.md) for native changes and [the Playwright guide](.agents/skills/volume-tools-web-e2e/SKILL.md) for HTML surfaces. Increment the application and worker versions, both lockfiles, PE metadata and Inno version before publishing a new build. Pushes to main run QA for relevant changes. Uploading an installer and creating a release require a manual workflow run on main with `publish` checked after license review. An existing tag cannot be reassigned to another commit.
 
 See [LICENSE](LICENSE) and [third-party notices](licenses/THIRD_PARTY_NOTICES.txt).

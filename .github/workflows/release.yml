@@ -5,6 +5,12 @@ on:
     paths-ignore: ['docs/**', '**/*.md', '.agents/**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the Windows installer after reviewing licenses and distribution rights'
+        type: boolean
+        required: true
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -56,13 +62,14 @@ jobs:
           "v$version" | Set-Content dist/tag.txt -Encoding ascii
           "### Volume Tools $version (unsigned)\n\nSHA256 $hash" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
         with:
           name: windows-setup
           path: dist/
           if-no-files-found: error
   release:
     needs: qa
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
     runs-on: ubuntu-latest
     permissions:
       contents: write

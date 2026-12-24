@@ -18,6 +18,7 @@ for (const file of ['faq', 'privacy']) {
         'working Volume Tools virtual output', 'This installer does not install the driver',
         'without processing system audio', 'main 3D Sound switch', 'gear in the upper-right',
         'Amp controls restoration', '+100 dB before linked peak protection',
+        'PolyForm Shield 1.0.0', 'Earlier MIT grants remain valid', 'SysVAD driver uses MS-PL',
         'Shared WASAPI is tried first', 'fallback if supported', 'Code 52', 'low device volume'
       ]) {
         await expect(body).toContainText(phrase);

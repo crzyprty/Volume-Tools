@@ -4,7 +4,10 @@ Rust-dependencies.txt lists the Rust packages and their license terms.
 Whisper.txt covers the multilingual Whisper model downloaded for live dubbing.
 Whisper-cpp.txt covers the native speech recognition engine.
 Silero-VAD.txt covers the Silero speech detector model downloaded for live dubbing.
-Microsoft-driver.txt covers the Windows driver sample.
+Microsoft-driver.txt contains the Microsoft Public License (MS-PL) for
+SysVAD and the Volume Tools driver adaptations. The desktop setup does not
+install this driver. Volume-Tools-MIT.txt preserves the original MIT notice
+for previously released application code. See LICENSE for scope.
 Windows-Implementation-Library.txt covers WIL.
 Fonts.txt covers the bundled fonts.
 

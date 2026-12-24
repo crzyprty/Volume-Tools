@@ -2,6 +2,20 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 24 Aralık 2026 · Lisans kapsamı, sürücü imzası ve depo yedeği
+
+**Amaç** — Rakip ürünleri sınırlayan kaynak erişimi koşullarını eski izinlerden ayırmak ve Windows imzasına hazırlığı denetlemek. `git fetch origin` sonrasında taban bb86f72, son Windows QA başarılıydı. Anonim GitHub sorgusu aynı commit'i ve v1.3.11 sürümünü gösterdi. Lisans değişikliği geçmişte edinilmiş kopyaların izinlerini geri almaz.
+
+**Dosyalar** — LICENSE, licenses, ASR manifesti, README, yardım ve gizlilik sayfaları, qa/web, driver/README, [lisans kapsamı](lisanslama.md) ve [imza adımları](surucu-imzalama.md) güncellendi. Yeni özgün uygulama çalışmaları için PolyForm Shield 1.0.0, önceden MIT ile dağıtılmış kod için mevcut izinler, SysVAD uyarlamaları için MS-PL belgelendi. Üç metin resmî Shield metni, v1.3.11 ve sabit SysVAD kaynağıyla karşılaştırıldı. GitHub iş akışında kurulum yükleme ve yayın elle başlatılan açık seçimle sınırlandı. YAML koşulları yerelde kontrol edildi.
+
+**Yedek** — İlk `git bundle` denemesinde yalnız etiketler bulundu. Açıkça `main --tags` kullanılarak yeniden oluşturulan yerel kopyada ana dal ile dört etiket doğrulandı. `git bundle verify`, ayrı dizinde `git clone --bare` ve `git fsck --full` geçti. Ana dalın Git ağacı eşleşti. Yedekler .gitignore ile hariç tutuldu. Bu kontrol Git geçmişini kapsar, GitHub ayarlarını veya sürüm eklerini kapsamaz.
+
+**Sürücü** — `./scripts/build-driver.ps1` ile x64 2.0.1.0 adayı derlendi. InfVerif, Inf2Cat ve dört CAB üyesinin özet kontrolü geçti. `./scripts/verify-store-setup.ps1 -DriverOnly` imzasız kataloğu ve üyelerini beklendiği gibi reddetti. Eski aygıtta Kod 52 görülüyor. Üretim imzası alınmadı, aygıt kurulmadı, önyükleme ayarı değiştirilmedi.
+
+**Uygulama** — `./.agents/qa.ps1 prepare`, `./scripts/prepare-ort.ps1`, `npm ci --ignore-scripts`, `./.agents/qa.ps1 web` (Chrome, iki koşuda 6/6), `./.agents/qa.ps1 rust` (460 geçti, 59 atlandı) ve `./.agents/qa.ps1 setup` başarılı. DSP öz sınaması geçti. 1.3.11.0 yerel deneme kurulumunun SHA-256 değeri `3E043B6ABA22288F6585C0B9E807A517366C9DEDC61CA9C242E4039EC6E20412` (imzasız), yerel test imzalı kopyanınki `5810B2BBF7AD3E8C4758CC328728CF21992437F82C18C38D91F0F9A45D4047B0` (geçerli). Ortak dist içeriği eski özetleriyle geri kondu. Yeni kurulum yayımlanmadı.
+
+**Sıradaki iş** — Dağıtımdan önce eSpeak NG ve model lisanslarını değerlendirmek, sürücü için kuruluş kaydı, EV sertifikası, Microsoft gönderimi ve normal Windows ses sınamasını tamamlamak.
+
 ## 24 Aralık 2026 · 1.3.11 yayın doğrulaması ve temiz arşiv deneyi
 
 **Yayın** — `git push origin main` ve `git fetch origin` sonrasında 5b38cef için yerel ve uzak ağaçlar eşleşti. [Windows QA and release](https://github.com/crzyprty/Volume-Tools/actions/runs/51463444871) başarıyla tamamlandı. [v1.3.11](https://github.com/crzyprty/Volume-Tools/releases/tag/v1.3.11) etiketi aynı commit'e çözüldü. `curl.exe` ile indirilen 19.657.529 baytlık kurulumun dosya sürümü 1.3.11.0, Authenticode durumu imzasız. `Get-FileHash` ile hesaplanan `88D813AE46A72248062DF1F997AC3386E3C4366E30DFFDEE89C453674B35F58B` değeri SHA256SUMS.txt ve GitHub varlık özetiyle eşleşti.
