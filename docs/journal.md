@@ -2,6 +2,16 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 25 Aralık 2026 · Studio, dublaj, simgeler ve duvar kâğıdı listeleri
+
+**Arayüz** — src/main.rs içinde Conf ve Save görünümü, iki sütunlu sağlayıcı alanları, Folder ana klasörü, DPI değiştikçe simge örnekleme, piksel hizası ve WGPU kenar yumuşatma düzenlendi. Studio başlığı 440 × 40, Save ile Reset 66 × 24. Reset ve çift tıklama seçilen modun değerlerini kullanır. Oda boyutu DSP ölçeğine göre en yakın yüzdeye çevrilir. src/stage.rs harita metinlerini kaldırır. src/listening_panel.rs Studio kaydırıcılarını kullanır.
+
+**Kaynaklar** — src/wallpaper.rs içindeki iki menü için onar katalog seçildi. Python ile bağlantılardan dosya başlığı okundu. WallsFlow videoları ile bazı resim kaynakları başarısız oldu. OpenCV ile seçilen her kaynağın ilk örneği açıldı. 10 video karesi ve 10 resim doğrulandı. Dosyalar depoya eklenmedi.
+
+**QA** — git fetch origin sonrası taban 84c2415. .agents/qa.ps1 prepare ve scripts/prepare-ort.ps1 geçti. Sağlayıcı formundaki Rust ödünç alma hatası düzeltildi. Eşzamanlı paketlemede ONNX ve test imzalama kilitleri görüldü, sonraki derlemeler sıraya alındı. .agents/qa.ps1 rust son çalışmasında 463 geçti, 59 atlandı, 0 hata. cargo test --locked --bin volume-tools window_fit 3/3. Harita etkileşimi, 10 mod ve dört simge ölçeği sınandı. git diff --check başarılı. Fiziksel ekran, gerçek masaüstü oynatma ve anahtarlı servisler denenmedi.
+
+**Paketleme** — .agents/qa.ps1 setup ve DSP öz sınaması geçti. Get-FileHash ve Get-AuthenticodeSignature ile iki yerel 1.3.11 paketi doğrulandı. Standart imzasız 3473C7EB2791F865DCFF8574066639F8B693FC0048D049CAE0912643A34928BC. Test imzası geçerli C7EE64616C84CFB2BC33E8836F14416BB95A97C8FB58D762960396761708B6C7. Yeni yayın yapılmadı.
+
 ## 25 Aralık 2026 · 3D Studio ve kurulum doğrulaması
 
 **Kapsam** — src/main.rs içinde mevcut birleştirilmiş yerleşim korundu. Listening Profile telemetrinin altında aynı kartta. Conf ve Save düğmeleri, temel profil kaydı ve sade listeler düzenlendi. src/dubbing/models.rs hızlı listeyle sınırlı ilk denemeden sonra tüm menüleri tarıyor. src/stage.rs, assets/faq.html ve assets/privacy.html güncellendi.

@@ -57,3 +57,20 @@ Bu tabloyu `.agents/qa.ps1` günceller. `+local` işareti henüz commit edilmemi
 | 2026-12-25 03:47:39Z | 13471fc544ce+local | cargo test --workspace --locked --no-fail-fast | 0 | 155 |
 | 2026-12-25 03:45:52Z | 13471fc544ce+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 342 |
 | 2026-12-25 03:51:38Z | 13471fc544ce+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 26 |
+| 2026-12-25 04:05:11Z | 84c24156a164+local | powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\prepare-vad.ps1 | 0 | 0 |
+| 2026-12-25 04:05:32Z | 84c24156a164+local | cargo test --workspace --locked --no-fail-fast | 0 | 26 |
+| 2026-12-25 04:06:44Z | 84c24156a164+local | cargo test --workspace --locked --no-fail-fast | 0 | 22 |
+| 2026-12-25 04:07:14Z | 84c24156a164+local | cargo test --workspace --locked --no-fail-fast | 0 | 28 |
+| 2026-12-25 04:05:11Z | 84c24156a164+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 157 |
+| 2026-12-25 04:07:51Z | 84c24156a164+local | cmd.exe /d /c scripts\build-setup.cmd | 101 | 7 |
+| 2026-12-25 04:08:46Z | 84c24156a164+local | cargo test --workspace --locked --no-fail-fast | 0 | 25 |
+| 2026-12-25 04:09:29Z | 84c24156a164+local | cargo test --workspace --locked --no-fail-fast | 0 | 44 |
+| 2026-12-25 04:10:57Z | 84c24156a164+local | cmd.exe /d /c scripts\build-setup.cmd | 1 | 1 |
+| 2026-12-25 04:08:29Z | 84c24156a164+local | cmd.exe /d /c scripts\build-setup.cmd | 1 | 153 |
+| 2026-12-25 04:11:54Z | 84c24156a164+local | cargo test --workspace --locked --no-fail-fast | 0 | 28 |
+| 2026-12-25 04:12:57Z | 84c24156a164+local | cargo test --workspace --locked --no-fail-fast | 0 | 36 |
+| 2026-12-25 04:13:47Z | 84c24156a164+local | cargo test --workspace --locked --no-fail-fast | 0 | 33 |
+| 2026-12-25 04:12:19Z | 84c24156a164+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 149 |
+| 2026-12-25 04:15:08Z | 84c24156a164+local | cargo test --workspace --locked --no-fail-fast | 0 | 27 |
+| 2026-12-25 04:14:48Z | 84c24156a164+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 131 |
+| 2026-12-25 04:17:03Z | 84c24156a164+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 133 |

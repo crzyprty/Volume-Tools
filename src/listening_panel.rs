@@ -56,69 +56,155 @@ impl Panel {
             }
         }
         let prior = self.settings;
+        ui.spacing_mut().item_spacing.y = 4.;
+        ui.spacing_mut().button_padding = egui::vec2(5., 2.);
+        ui.spacing_mut().interact_size.y = 20.;
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new("LISTENING PROFILE")
                     .strong()
                     .color(GOLD_BRIGHT)
-                    .size(11.5),
+                    .size(10.),
             );
             if !active || !volume_tools_router::route_running() {
                 ui.label(
                     egui::RichText::new("3D route inactive")
-                        .size(11.)
+                        .size(10.)
                         .color(MUTED),
                 );
             }
-            if ui.small_button("Reset profile").clicked() {
-                self.settings = Listening::default();
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .button(egui::RichText::new("Reset profile").size(10.))
+                    .clicked()
+                {
+                    self.settings = Listening::default();
+                }
+            });
         });
         let s = &mut self.settings;
-        ui.small("Dialogue uses the center channel or the shared part of stereo.");
-        ui.add(
-            egui::Slider::new(&mut s.dialogue, 0..=100)
-                .suffix("%")
-                .text("Dialogue clarity"),
-        );
-        ui.add(
-            egui::Slider::new(&mut s.center_db, -12..=6)
-                .suffix(" dB")
-                .text("Center level"),
-        );
-        ui.collapsing("Headphone calibration",|ui| {
-            ui.small("Use centered speech at a comfortable level. Reduce the louder ear until the voice is centered. Adjust head size for width and ear cues for front / back separation.");
-            ui.add(egui::Slider::new(&mut s.left_db,-12..=0).suffix(" dB").text("Left trim"));
-            ui.add(egui::Slider::new(&mut s.right_db,-12..=0).suffix(" dB").text("Right trim"));
-            ui.add(egui::Slider::new(&mut s.head_pct,-20..=20).suffix("%").text("Head size"));
-            ui.add(egui::Slider::new(&mut s.pinna_pct,-30..=30).suffix("%").text("Ear cues"));
+        let width = ui.available_width();
+        let row =
+            |ui: &mut egui::Ui, n: i32, min: i32, max: i32, label: &str, unit: &str, hint: &str| {
+                let mut value = n as f32;
+                super::show_studio_horizontal_slider(
+                    ui,
+                    width,
+                    &mut value,
+                    min as f32,
+                    max as f32,
+                    0.,
+                    label,
+                    &format!("{n}{unit}"),
+                    min == -max,
+                    hint,
+                );
+                value.round() as i32
+            };
+        s.dialogue = row(
+            ui,
+            s.dialogue.into(),
+            0,
+            100,
+            "Dialogue",
+            "%",
+            "Enhance speech in the center channel or the shared part of stereo.",
+        ) as u8;
+        s.center_db = row(
+            ui,
+            s.center_db.into(),
+            -12,
+            6,
+            "Center Level",
+            " dB",
+            "Adjust the center channel level.",
+        ) as i8;
+        s.height_pct = row(
+            ui,
+            s.height_pct.into(),
+            0,
+            100,
+            "Height Mix",
+            "%",
+            "Send part of the mix to upper speakers on 5.1.2 or 7.1.4 outputs.",
+        ) as u8;
+        let mut open = ui.data(|d| {
+            d.get_temp::<bool>(ui.id().with("calibration"))
+                .unwrap_or(false)
         });
-        ui.add(
-            egui::Slider::new(&mut s.height_pct, 0..=100)
-                .suffix("%")
-                .text("Speaker height mix"),
-        )
-        .on_hover_text(
-            "Moves part of the speaker bed to the upper pair(s) on 5.1.2 or 7.1.4 PCM outputs.",
-        );
-        ui.checkbox(&mut s.spatial_voice, "Windows Spatial Audio for dubbed speech")
-            .on_hover_text("Position the voice in front. Uses regular playback if Windows cannot open the object stream.");
+        ui.horizontal(|ui| {
+            let text = if open {
+                "Hide calibration"
+            } else {
+                "Headphone calibration"
+            };
+            if ui.button(egui::RichText::new(text).size(10.)).clicked() {
+                open = !open;
+            }
+            ui.checkbox(
+                &mut s.spatial_voice,
+                egui::RichText::new("Spatial dubbing").size(10.),
+            )
+            .on_hover_text(
+                "Place dubbed speech in front using Windows Spatial Audio when available.",
+            );
+        });
+        let id = ui.id().with("calibration");
+        ui.data_mut(|d| d.insert_temp(id, open));
+        if open {
+            s.left_db = row(
+                ui,
+                s.left_db.into(),
+                -12,
+                0,
+                "Left Trim",
+                " dB",
+                "Reduce left headphone level.",
+            ) as i8;
+            s.right_db = row(
+                ui,
+                s.right_db.into(),
+                -12,
+                0,
+                "Right Trim",
+                " dB",
+                "Reduce right headphone level.",
+            ) as i8;
+            s.head_pct = row(
+                ui,
+                s.head_pct.into(),
+                -20,
+                20,
+                "Head Size",
+                "%",
+                "Adjust perceived width.",
+            ) as i8;
+            s.pinna_pct = row(
+                ui,
+                s.pinna_pct.into(),
+                -30,
+                30,
+                "Ear Cues",
+                "%",
+                "Adjust front and back separation.",
+            ) as i8;
+        }
         if prior != *s {
             s.publish();
             for (key, word) in KEYS.into_iter().zip(s.words()) {
                 queue_reg_u32(key, word);
             }
         }
-        ui.separator();
-        ui.horizontal_wrapped(|ui| {
+        ui.add_space(4.);
+        ui.columns(4, |cols| {
             let checks: [(&str,&str,Check);4]=[
                 ("Check effects","Compare 3D, EQ and Amp on two seconds of current system audio in memory. No recording is saved.",diagnostics::system_audio_check),
                 ("Output","Read speaker layout and Windows Spatial Audio support.",spatial::probe),
                 ("Object test","Play a quiet moving object for two seconds on the selected Windows spatial output.",spatial::demo),
                 ("DSP timing","Measure 10 ms blocks at 48 kHz. Excludes device and system latency.",diagnostics::benchmark),
             ];
-            for (label,hint,action) in checks {
-                if ui.add_enabled(self.pending.is_none(),egui::Button::new(label).small()).on_hover_text(hint).clicked() {
+            for (ui, (label,hint,action)) in cols.iter_mut().zip(checks) {
+                if ui.add_enabled(self.pending.is_none(),egui::Button::new(egui::RichText::new(label).size(10.)).min_size(egui::vec2(ui.available_width(), 22.))).on_hover_text(hint).clicked() {
                     self.run(ui.ctx().clone(),action);
                 }
             }

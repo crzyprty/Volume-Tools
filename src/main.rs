@@ -545,18 +545,18 @@ fn render_dubbing_settings_body(
     }
 
     let previous = settings.provider;
-    let mut provider_picker = |ui:&mut egui::Ui| {
+    let provider_picker = |ui:&mut egui::Ui, selected: &mut Provider| {
         egui::ComboBox::from_id_salt("dubbing_translation_service")
-            .selected_text(RichText::new(provider_label(settings.provider)).size(11.5).color(GOLD_BRIGHT))
+            .selected_text(RichText::new(provider_label(*selected)).size(11.5).color(GOLD_BRIGHT))
             .width(ui.available_width().min(260.)).height(300.).truncate().show_ui(ui, |ui| {
                 for provider in Provider::SERVICES {
-                    ui.selectable_value(&mut settings.provider, provider, provider_label(provider));
+                    ui.selectable_value(selected, provider, provider_label(provider));
                 }
             });
     };
     if previous == Provider::Local {
         let before = settings.local;
-        render_speech_models(ui,&mut settings.local,model_list.all_models,provider_picker);
+        render_speech_models(ui,&mut settings.local,model_list.all_models,|ui| provider_picker(ui, &mut settings.provider));
         if previous != settings.provider || before != settings.local { *status=None; }
         if previous != settings.provider {ui.ctx().request_repaint();return;}
         ui.add_space(5.);
@@ -619,137 +619,101 @@ fn render_dubbing_settings_body(
         );
         return;
     }
-    ui.vertical_centered(|ui|provider_picker(ui));
+    ui.spacing_mut().item_spacing = Vec2::new(12., 2.);
+    let caption = |ui: &mut egui::Ui, text: &str| {
+        ui.label(RichText::new(text).size(11.5).color(MUTED));
+    };
+    let mut save_on_enter = false;
+    let mut can_save = true;
+    ui.columns(2, |cols| {
+        caption(&mut cols[0], "Provider");
+        provider_picker(&mut cols[0], &mut settings.provider);
+        let ui = &mut cols[1];
+        if previous != settings.provider { return; }
+        if previous == Provider::Custom {
+            let old = settings.custom_endpoint.clone();
+            caption(ui, "Chat API URL");
+            save_on_enter = field(ui, &mut settings.custom_endpoint, "Chat API URL", false);
+            if old.trim() != settings.custom_endpoint.trim() {
+                if dubbing::custom_endpoint_origin(&old) != dubbing::custom_endpoint_origin(&settings.custom_endpoint) {
+                    settings.custom_api_key.clear();
+                }
+                settings.custom_model.clear();
+            }
+            return;
+        }
+        let (key, label) = match settings.provider {
+            Provider::AiStudio => (&mut settings.gemini_api_key, "API key"),
+            Provider::DeepL => (&mut settings.deepl_api_key, "API key"),
+            Provider::Microsoft => (&mut settings.microsoft_api_key, "API key"),
+            provider => {
+                let Some(chat) = settings.chat_settings_mut(provider) else { return };
+                (&mut chat.api_key, "API key")
+            }
+        };
+        caption(ui, label);
+        save_on_enter = field(ui, key, label, true);
+    });
     if previous != settings.provider {
         *status = None;
+        ui.ctx().request_repaint();
+        return;
     }
-
-    ui.vertical_centered(|ui| {
-        let mut can_save = true;
-        let save_on_enter = match settings.provider {
-            Provider::Auto => false,
-            Provider::Local => {ui.ctx().request_repaint();return;}
+    ui.add_space(3.);
+    ui.columns(2, |cols| {
+        let [left, right] = cols else { unreachable!() };
+        let mut model = |ui: &mut egui::Ui, request, value: &mut String, hint| {
+            caption(ui, "Model");
+            can_save = model_list.show(ui, request, hint, value);
+        };
+        let hint = "Enter API key to list models";
+        match settings.provider {
             Provider::AiStudio => {
-                let google_selected = settings.provider == Provider::AiStudio;
-                let hint = if google_selected {
-                    "Google API key"
-                } else {
-                    "Google API key (optional)"
-                };
-                let save_key = ui
-                    .horizontal(|ui| {
-                        let row_width = 260.0_f32.min(ui.available_width());
-                        let link_width = 80.0;
-                        let gap = ui.spacing().item_spacing.x;
-                        ui.add_space((ui.available_width() - row_width) / 2.0);
-                        let edit = ui.add_sized(
-                            [row_width - link_width - gap, 20.0],
-                            egui::TextEdit::singleline(&mut settings.gemini_api_key)
-                                .hint_text(hint)
-                                .password(true)
-                                .desired_width(row_width - link_width - gap),
-                        );
-                        if ui
-                            .add_sized([link_width, 20.0], egui::Button::new("API website"))
-                            .clicked()
-                        {
-                            ui.ctx().open_url(egui::OpenUrl::new_tab(
-                                "https://aistudio.google.com/apikey",
-                            ));
-                        }
-                        edit.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter))
-                    })
-                    .inner;
                 let key = settings.gemini_api_key.trim();
-                if google_selected || !key.is_empty() {
-                    let request = (!key.is_empty()).then(|| dubbing::ModelListRequest::Google {
-                        key: key.to_owned(),
-                    });
-                    let model_selected = model_list.show(
-                        ui,
-                        request,
-                        "Enter API key to list models",
-                        &mut settings.gemini_model,
-                    );
-                    can_save = !google_selected || model_selected;
+                let request = (!key.is_empty()).then(|| dubbing::ModelListRequest::Google {
+                    key: key.to_owned(),
+                });
+                model(left, request, &mut settings.gemini_model, hint);
+                caption(right, "Google AI Studio");
+                if right.add_sized([right.available_width(), 22.], egui::Button::new(
+                    RichText::new("API website").size(11.5))).clicked() {
+                    right.ctx().open_url(egui::OpenUrl::new_tab("https://aistudio.google.com/apikey"));
                 }
-                save_key
             }
-            Provider::Google => {
-                settings.provider = Provider::Auto;
-                false
-            }
-            Provider::DeepL => field(ui, &mut settings.deepl_api_key, "DeepL API key", true),
             Provider::Microsoft => {
-                let save_key = field(
-                    ui,
-                    &mut settings.microsoft_api_key,
-                    "Microsoft Translator API key",
-                    true,
-                );
-                field(
-                    ui,
-                    &mut settings.microsoft_region,
-                    "Azure region (if required)",
-                    false,
-                ) || save_key
-            }
-            provider @ (Provider::OpenAi
-            | Provider::Groq
-            | Provider::Mistral
-            | Provider::DeepSeek) => {
-                if let Some(chat) = settings.chat_settings_mut(provider) {
-                    let save_key = field(ui, &mut chat.api_key, "API key", true);
-                    let key = chat.api_key.trim();
-                    let request = (!key.is_empty()).then(|| dubbing::ModelListRequest::Chat {
-                        provider,
-                        key: key.to_owned(),
-                    });
-                    can_save = model_list.show(
-                        ui,
-                        request,
-                        "Enter API key to list models",
-                        &mut chat.model,
-                    );
-                    save_key
-                } else {
-                    can_save = false;
-                    false
-                }
+                caption(left, "Azure region");
+                save_on_enter |= field(left, &mut settings.microsoft_region, "Region (if required)", false);
             }
             Provider::Custom => {
-                let previous_endpoint = settings.custom_endpoint.clone();
-                let save_url = field(ui, &mut settings.custom_endpoint, "Chat API URL", false);
-                if previous_endpoint.trim() != settings.custom_endpoint.trim() {
-                    if dubbing::custom_endpoint_origin(&previous_endpoint)
-                        != dubbing::custom_endpoint_origin(&settings.custom_endpoint)
-                    {
-                        settings.custom_api_key.clear();
-                    }
-                    settings.custom_model.clear();
-                }
-                let save_key = field(ui, &mut settings.custom_api_key, "API key (optional)", true);
+                caption(left, "API key (optional)");
+                save_on_enter |= field(left, &mut settings.custom_api_key, "API key", true);
                 let endpoint = settings.custom_endpoint.trim();
                 let request = (!endpoint.is_empty()).then(|| dubbing::ModelListRequest::Custom {
                     endpoint: endpoint.to_owned(),
                     key: settings.custom_api_key.trim().to_owned(),
                 });
-                can_save = model_list.show(
-                    ui,
-                    request,
-                    "Enter endpoint to list models",
-                    &mut settings.custom_model,
-                );
-                save_url || save_key
+                model(right, request, &mut settings.custom_model, "Enter endpoint to list models");
             }
-        };
-        let save =
-            egui::Button::new(RichText::new("Save").size(11.5)).min_size(Vec2::new(56.0, 20.0));
-        let save_clicked = ui.horizontal(|ui| {
-            ui.add_space(((ui.available_width() - 56.) * 0.5).max(0.));
-            let clicked = ui.add_enabled(can_save, save).clicked();
-            clicked
-        }).inner;
+            Provider::Google => settings.provider = Provider::Auto,
+            provider => {
+                if let Some(chat) = settings.chat_settings_mut(provider) {
+                    let key = chat.api_key.trim();
+                    let request = (!key.is_empty()).then(|| dubbing::ModelListRequest::Chat {
+                        provider,
+                        key: key.to_owned(),
+                    });
+                    model(left, request, &mut chat.model, hint);
+                }
+            }
+        }
+    });
+    ui.add_space(5.);
+    ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 24.),
+        egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let save = egui::Button::new(RichText::new("Save").size(11.5).strong()
+            .color(Color32::from_rgb(24, 20, 8))).fill(GOLD).corner_radius(5.)
+            .min_size(Vec2::new(86., 24.));
+        let save_clicked = ui.add_enabled(can_save, save).clicked();
         if save_clicked || (can_save && save_on_enter) {
             *status = Some(match dubbing::save_translation_settings(settings) {
                 Ok(()) if settings.provider == Provider::Local => String::new(),
@@ -1066,9 +1030,8 @@ fn main() -> eframe::Result {
             .with_resizable(false)
             .with_decorations(false)
             .with_icon(Arc::new(window_icon)),
-        // The compact control surface does not need MSAA. Keeping the default single-sample
-        // framebuffer avoids unnecessary GPU work while the app is open beside other apps.
-        multisampling: 0,
+        // Smooth diagonal icon strokes on the default renderer.
+        multisampling: if std::env::args_os().any(|arg| arg == "--opengl") { 0 } else { 4 },
         ..Default::default()
     };
 
@@ -1469,10 +1432,6 @@ fn centered_settings_combo(
 fn apply_visual_theme(context: &egui::Context, oled_mode: bool) {
     let (background, card, border) = theme_colors(oled_mode);
     context.set_visuals(egui::Visuals::dark());
-    context.tessellation_options_mut(|options| {
-        options.feathering = true;
-        options.prerasterized_discs = true;
-    });
     context.style_mut(|style| {
         let visuals = &mut style.visuals;
         visuals.panel_fill = background;
@@ -1505,6 +1464,9 @@ fn apply_visual_theme(context: &egui::Context, oled_mode: bool) {
     context.tessellation_options_mut(|options| {
         options.feathering = true;
         options.prerasterized_discs = true;
+        options.round_text_to_pixels = true;
+        options.round_rects_to_pixels = true;
+        options.round_line_segments_to_pixels = true;
     });
 }
 
@@ -1723,6 +1685,39 @@ mod spatial_tests;
 #[cfg(windows)]
 mod script_line;
 
+const BRAND_PNG: &[u8] = include_bytes!("../assets/icons/windows/StoreLogo.png");
+const WALLPAPER_PNG: &[u8] = include_bytes!("../assets/icons/windows/wallpaper_roll_128.png");
+
+fn icon_pixels(points: f32, scale: f32) -> usize {
+    (points * scale).round().max(1.) as usize
+}
+
+fn title_texture(bytes: &[u8], side: usize) -> egui::ColorImage {
+    let source = image::load_from_memory(bytes).expect("bundled title icon").into_rgba8();
+    let scaled = image::imageops::resize(
+        &source, side as u32, side as u32, image::imageops::FilterType::Lanczos3,
+    );
+    egui::ColorImage::from_rgba_unmultiplied([side, side], scaled.as_raw())
+}
+
+fn icon_bounds(painter: &egui::Painter, center: egui::Pos2, points: f32) -> egui::Rect {
+    let scale = painter.ctx().pixels_per_point();
+    let size = Vec2::splat(icon_pixels(points, scale) as f32 / scale);
+    egui::Rect::from_min_size(painter.round_pos_to_pixels(center - size * 0.5), size)
+}
+
+#[test]
+fn title_icons_use_native_pixel_sizes() {
+    for scale in [1., 1.25, 1.5, 2.] {
+        for (bytes, points) in [(BRAND_PNG, 26.), (WALLPAPER_PNG, 18.)] {
+            let side = icon_pixels(points, scale);
+            let icon = title_texture(bytes, side);
+            assert_eq!(icon.size, [side, side]);
+            assert!(icon.pixels.iter().any(|pixel| pixel.a() > 128));
+        }
+    }
+}
+
 struct VolumeToolsApp {
     stage: stage::Stage,
     last_stage_params: u32,
@@ -1850,7 +1845,6 @@ struct VolumeToolsApp {
     #[cfg(windows)]
     exit_requested: Arc<AtomicBool>,
     brand_icon: egui::TextureHandle,
-    #[allow(dead_code)]
     wallpaper_icon: egui::TextureHandle,
 }
 
@@ -1933,35 +1927,14 @@ impl VolumeToolsApp {
         install_ui_font(context);
         apply_visual_theme(context, false);
 
-        let icon_texture_options =
-            egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
-        let icon_image =
-            image::load_from_memory(include_bytes!("../assets/icons/windows/StoreLogo.png"))
-                .expect("the Volume Tools brand icon should be a valid PNG")
-                .into_rgba8();
-        let (icon_width, icon_height) = icon_image.dimensions();
+        let scale = context.pixels_per_point();
         let brand_icon = context.load_texture(
-            "volume-tools-brand",
-            egui::ColorImage::from_rgba_unmultiplied(
-                [icon_width as usize, icon_height as usize],
-                icon_image.as_raw(),
-            ),
-            icon_texture_options,
+            "volume-tools-brand", title_texture(BRAND_PNG, icon_pixels(26., scale)),
+            egui::TextureOptions::LINEAR,
         );
-
-        let wallpaper_image = image::load_from_memory(include_bytes!(
-            "../assets/icons/windows/wallpaper_roll_128.png"
-        ))
-        .expect("the Volume Tools wallpaper icon should be a valid PNG")
-        .into_rgba8();
-        let (wall_width, wall_height) = wallpaper_image.dimensions();
         let wallpaper_icon = context.load_texture(
-            "volume-tools-wallpaper-roll",
-            egui::ColorImage::from_rgba_unmultiplied(
-                [wall_width as usize, wall_height as usize],
-                wallpaper_image.as_raw(),
-            ),
-            icon_texture_options,
+            "volume-tools-wallpaper-roll", title_texture(WALLPAPER_PNG, icon_pixels(18., scale)),
+            egui::TextureOptions::LINEAR,
         );
         let _ = WALLPAPER_TEXTURE_ID.set(wallpaper_icon.id());
 
@@ -2655,6 +2628,16 @@ impl VolumeToolsApp {
     }
 
     fn show_title_bar(&mut self, context: &egui::Context, ui: &mut egui::Ui) {
+        // Rebuild only when moving between different display scales.
+        for (texture, bytes, points) in [
+            (&mut self.brand_icon, BRAND_PNG, 26.),
+            (&mut self.wallpaper_icon, WALLPAPER_PNG, 18.),
+        ] {
+            let side = icon_pixels(points, context.pixels_per_point());
+            if texture.size()[0] != side {
+                texture.set(title_texture(bytes, side), egui::TextureOptions::LINEAR);
+            }
+        }
         let row_rect = ui.available_rect_before_wrap();
         let mut title_right = row_rect.left();
         let mut buttons_left = row_rect.right();
@@ -2664,7 +2647,7 @@ impl VolumeToolsApp {
                 ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::click());
             ui.painter().image(
                 self.brand_icon.id(),
-                icon_area,
+                icon_bounds(ui.painter(), icon_area.center(), 26.),
                 egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                 Color32::WHITE,
             );
@@ -3926,7 +3909,6 @@ impl VolumeToolsApp {
         let left_width = (panel_width * 0.44).round();
         let right_width = panel_width - left_width;
         let column_layout = egui::Layout::top_down(egui::Align::Min);
-        let mut focus_url = false;
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(Vec2::new(left_width, 0.0), column_layout, |ui| {
                 ui.columns(2, |columns| {
@@ -3965,12 +3947,9 @@ impl VolumeToolsApp {
                     .truncate()
                     .width(width)
                     .show_ui(ui, |ui| {
-                        for choice in wallpaper::wallpaper_provider_choices(live) {
+                        for choice in wallpaper::wallpaper_menu(live) {
                             let id = choice.id();
-                            if id == wallpaper::URL_PROVIDER {
-                            }
                             if ui.selectable_label(provider == id, choice.label(live)).clicked() {
-                                focus_url = id == wallpaper::URL_PROVIDER;
                                 if let Err(error) = controller.set_provider(live, id) {
                                     controller.set_error(error);
                                 }
@@ -4065,7 +4044,7 @@ impl VolumeToolsApp {
 
             ui.allocate_ui_with_layout(Vec2::new(right_width, 0.0), column_layout, |ui| {
                 ui.label(RichText::new("MEDIA & TIMING").size(9.0).strong().color(MUTED));
-                if add_field(ui, &mut self.live_url_input, "Image, video or live URL", false, focus_url) {
+                if add_field(ui, &mut self.live_url_input, "Image, video or live URL", false, false) {
                     match controller.apply_media_url(&self.live_url_input) {
                         Ok(()) => self.live_url_input.clear(),
                         Err(error) => controller.set_error(error),
@@ -4128,7 +4107,7 @@ impl VolumeToolsApp {
                             }
                             if ui.button("Folder").clicked() {
                                 let _ = std::process::Command::new("explorer")
-                                    .arg(wallpaper::get_wallpaper_base_dir()).spawn();
+                                    .arg(wallpaper::get_app_data_dir()).spawn();
                             }
                         });
 
@@ -4501,7 +4480,7 @@ impl VolumeToolsApp {
                             .map(|(name, _)| *name)
                             .unwrap_or("Off");
 
-                        let (stage_rect, stage_response) = ui.allocate_exact_size(
+                        let (stage_rect, _) = ui.allocate_exact_size(
                             preview_size,
                             egui::Sense::hover(),
                         );
@@ -4527,26 +4506,24 @@ impl VolumeToolsApp {
                         stage_ui.set_clip_rect(ui.clip_rect().intersect(stage_rect));
                         self.stage.editor(&mut stage_ui, self.sound_3d_enabled);
 
-                        #[cfg(windows)]
-                        if self.sound_3d_enabled && (!self.routing_enabled || !volume_tools_router::route_running()) {
-                            let reason = if self.routing_enabled {
-                                volume_tools_router::route_diagnostic()
-                            } else {
-                                "Audio engine is off".to_owned()
-                            };
-                            stage_response.on_hover_text(format!("{reason}. Changes are saved without processing system audio."));
-                            let badge = egui::Rect::from_min_size(stage_rect.left_top() + Vec2::splat(4.), Vec2::new(101., 17.));
-                            ui.painter().rect_filled(badge, 4., theme_colors(oled).0);
-                            ui.painter().text(badge.center(), egui::Align2::CENTER_CENTER,
-                                "No system audio", egui::FontId::proportional(11.), GOLD);
-                        }
-
-                        let conf = egui::Rect::from_min_size(
-                            stage_rect.right_top() + Vec2::new(-51., 4.), Vec2::new(47., 21.),
+                        // Match the Save action in the dubbing preview without moving the map.
+                        let mut conf = ui.new_child(
+                            egui::UiBuilder::new()
+                                .id_salt("stage_conf")
+                                .max_rect(egui::Rect::from_min_size(
+                                    stage_rect.right_top() + Vec2::new(-44., 4.),
+                                    Vec2::new(36., 20.),
+                                ))
+                                .layout(egui::Layout::right_to_left(egui::Align::Center)),
                         );
-                        let button = egui::Button::new(RichText::new("Conf").size(10.5).strong()
-                            .color(Color32::from_rgb(24, 20, 8))).fill(GOLD).corner_radius(5.);
-                        if ui.put(conf, button).on_hover_text("Custom 3D settings").clicked() {
+                        conf.spacing_mut().button_padding = Vec2::new(4., 2.);
+                        conf.spacing_mut().interact_size.y = 22.;
+                        if conf.button(RichText::new("Conf").size(9.).strong().color(GOLD))
+                            .clicked()
+                        {
+                            if volume_boss_dsp::ROOM_MENU.contains(&self.sound_3d_mode) {
+                                self.sound_3d_studio_copy_idx = self.sound_3d_mode;
+                            }
                             self.sound_3d_studio_open = true;
                         }
 
@@ -4783,7 +4760,7 @@ impl VolumeToolsApp {
 
     fn show_sound_3d_studio(&mut self, ui: &mut egui::Ui, card_width: f32) {
         let oled = self.oled_mode;
-        let inner_w = card_width - 28.0;
+        let inner_w = APP_CARD_WIDTH.min(card_width) - 30.0;
         let card_bg = theme_colors(oled).1;
         let card_border = theme_colors(oled).2;
         let input_bg = theme_colors(oled).0;
@@ -4801,7 +4778,28 @@ impl VolumeToolsApp {
             }
         };
 
-        // 1. Header Card
+        let restore_preset = |app: &mut Self| {
+            let mode = app.sound_3d_studio_copy_idx;
+            let (profile, room, elevation) = studio_defaults(mode);
+            let code = volume_boss_dsp::encode_elevation_opt(Some(elevation));
+            app.sound_3d_custom_profile = profile;
+            app.sound_3d_custom_room_percent = room;
+            app.sound_3d_custom_elev_code = code;
+            app.sound_3d_room_percent = 0;
+            app.sound_3d_elevation_code = 0;
+            #[cfg(windows)]
+            {
+                queue_reg_u32("StudioBasePreset", mode as u32);
+                save_sound_3d_room_percent(0);
+                save_sound_3d_elevation_code(0);
+                save_sound_3d_custom_profile(profile, room, code);
+            }
+            activate_custom(app);
+            app.apply_custom_3d_profile();
+            app.apply_3d_ext();
+        };
+
+        // 440 x 40 including the frame stroke and both margins.
         egui::Frame::new()
             .fill(card_bg)
             .stroke(Stroke::new(1.0_f32, card_border))
@@ -4810,6 +4808,9 @@ impl VolumeToolsApp {
             .show(ui, |ui| {
                 ui.set_min_width(inner_w);
                 ui.set_max_width(inner_w);
+                ui.set_height(24.);
+                ui.spacing_mut().button_padding = Vec2::new(6., 2.);
+                ui.spacing_mut().interact_size.y = 24.;
                 ui.horizontal(|ui| {
                     let back_btn = egui::Button::new(
                         RichText::new("← Back")
@@ -4831,9 +4832,10 @@ impl VolumeToolsApp {
                             .color(Color32::from_rgb(235, 238, 245)),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let action_size = [66., 24.];
                         let save = egui::Button::new(RichText::new("Save").size(10.5).strong()
                             .color(Color32::from_rgb(24, 20, 8))).fill(GOLD).corner_radius(5.);
-                        if ui.add_sized([66., 24.], save).clicked() {
+                        if ui.add_sized(action_size, save).clicked() {
                             #[cfg(windows)]
                             {
                                 queue_reg_u32("StudioBasePreset", self.sound_3d_studio_copy_idx as u32);
@@ -4847,34 +4849,16 @@ impl VolumeToolsApp {
                         }
 
                         let reset_btn =
-                            egui::Button::new(RichText::new("Reset").size(10.0).color(MUTED))
+                            egui::Button::new(RichText::new("Reset").size(10.5).strong().color(MUTED))
                                 .fill(input_bg)
                                 .stroke(Stroke::new(1.0_f32, card_border))
                                 .corner_radius(egui::CornerRadius::same(6));
                         if ui
-                            .add_sized([50.0, 24.0], reset_btn)
-                            .on_hover_text("Reset Custom profile to Default")
+                            .add_sized(action_size, reset_btn)
+                            .on_hover_text("Restore the selected preset")
                             .clicked()
                         {
-                            self.sound_3d_custom_profile =
-                                volume_boss_dsp::get_sound_3d_mode_profile(0);
-                            self.sound_3d_custom_room_percent = 50;
-                            self.sound_3d_custom_elev_code = 0;
-                            self.sound_3d_room_percent = 0;
-                            self.sound_3d_elevation_code = 0;
-                            #[cfg(windows)]
-                            {
-                                save_sound_3d_room_percent(0);
-                                save_sound_3d_elevation_code(0);
-                                save_sound_3d_custom_profile(
-                                    self.sound_3d_custom_profile,
-                                    self.sound_3d_custom_room_percent,
-                                    self.sound_3d_custom_elev_code,
-                                );
-                            }
-                            activate_custom(self);
-                            self.apply_custom_3d_profile();
-                            self.apply_3d_ext();
+                            restore_preset(self);
                         }
                     });
                 });
@@ -4914,37 +4898,7 @@ impl VolumeToolsApp {
                                         .clicked()
                                     {
                                         self.sound_3d_studio_copy_idx = i;
-                                        self.sound_3d_custom_profile =
-                                            volume_boss_dsp::get_sound_3d_mode_profile(i as u8);
-                                        let (r_def, e_def) =
-                                            volume_boss_dsp::get_sound_3d_mode_defaults(i as u8);
-                                        let r_pct = if r_def <= 1.0 {
-                                            (1.0 + ((r_def - 0.35) / (1.0 - 0.35)) * 49.5).round()
-                                        } else {
-                                            (50.5 + ((r_def - 1.0) / (1.85 - 1.0)) * 49.5).round()
-                                        }
-                                        .clamp(1.0, 100.0)
-                                            as u32;
-                                        self.sound_3d_custom_room_percent = r_pct;
-                                        self.sound_3d_custom_elev_code =
-                                            volume_boss_dsp::encode_elevation_opt(Some(
-                                                (e_def * 100.0).round().clamp(-100.0, 100.0) as i8,
-                                            ));
-                                        self.sound_3d_room_percent = 0;
-                                        self.sound_3d_elevation_code = 0;
-                                        #[cfg(windows)]
-                                        {
-                                            save_sound_3d_room_percent(0);
-                                            save_sound_3d_elevation_code(0);
-                                            save_sound_3d_custom_profile(
-                                                self.sound_3d_custom_profile,
-                                                self.sound_3d_custom_room_percent,
-                                                self.sound_3d_custom_elev_code,
-                                            );
-                                        }
-                                        activate_custom(self);
-                                        self.apply_custom_3d_profile();
-                                        self.apply_3d_ext();
+                                        restore_preset(self);
                                     }
                                 }
                             });
@@ -4954,7 +4908,7 @@ impl VolumeToolsApp {
                 ui.add_space(6.0);
                 let mut profile_dirty = false;
                 let mut ext_dirty = false;
-                let default_p = volume_boss_dsp::get_sound_3d_mode_profile(0);
+                let (default_p, default_room, default_z) = studio_defaults(self.sound_3d_studio_copy_idx);
 
                 type ProfileAccessor = fn(&mut volume_boss_dsp::Sound3dModeProfile) -> &mut f32;
                 type StudioParamSpec<'a> = (&'a str, f32, f32, f32, &'a str, ProfileAccessor);
@@ -5054,11 +5008,11 @@ impl VolumeToolsApp {
                     &mut room_f,
                     1.0,
                     100.0,
-                    50.0,
+                    default_room as f32,
                     "Default Room",
                     &room_readout,
                     false,
-                    "Custom Profile hall size (0.35x–1.85x)",
+                    "Custom Profile hall size (0.35x–3.50x)",
                 ) {
                     self.sound_3d_custom_room_percent = room_f.round().clamp(1.0, 100.0) as u32;
                     if self.sound_3d_room_percent != 0 {
@@ -5083,7 +5037,7 @@ impl VolumeToolsApp {
                     &mut z_f,
                     -100.0,
                     100.0,
-                    0.0,
+                    default_z as f32,
                     "Default Elev Z",
                     &z_readout,
                     true,
@@ -5705,6 +5659,29 @@ fn paint_horizontal_bar(
     }
 }
 
+fn studio_defaults(mode: usize) -> (volume_boss_dsp::Sound3dModeProfile, u32, i8) {
+    use volume_boss_dsp::{ROOM_SCALE_MIN, ROOM_SCALE_MAX};
+    let (scale, elevation) = volume_boss_dsp::get_sound_3d_mode_defaults(mode as u8);
+    let room = if scale <= 1. {
+        1. + 49. * (scale - ROOM_SCALE_MIN) / (1. - ROOM_SCALE_MIN)
+    } else {
+        50. + 50. * (scale - 1.) / (ROOM_SCALE_MAX - 1.)
+    };
+    (volume_boss_dsp::get_sound_3d_mode_profile(mode as u8),
+        room.round().clamp(1., 100.) as u32, (elevation * 100.).round() as i8)
+}
+
+#[test]
+fn studio_reset_preserves_every_room_preset() {
+    for mode in volume_boss_dsp::ROOM_MENU {
+        let (profile, room, elevation) = studio_defaults(mode);
+        let (scale, height) = volume_boss_dsp::get_sound_3d_mode_defaults(mode as u8);
+        assert!((volume_boss_dsp::room_percent_to_scale(room as u8) - scale).abs() <= 0.0251);
+        assert_eq!(elevation, (height * 100.).round() as i8);
+        assert_eq!(profile.wet_gain, volume_boss_dsp::get_sound_3d_mode_profile(mode as u8).wet_gain);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn show_studio_horizontal_slider(
     ui: &mut egui::Ui,
@@ -5758,7 +5735,7 @@ fn show_studio_horizontal_slider(
             if response.hovered() {
                 let wheel = ui.input(|i| i.raw_scroll_delta.y);
                 if wheel.abs() > 0.1 {
-                    let step = (max - min) * 0.04 * if wheel > 0.0 { 1.0 } else { -1.0 };
+                    let step = (max - min) * 0.05 * if wheel > 0.0 { 1.0 } else { -1.0 };
                     let next = (*value + step).clamp(min, max);
                     if (next - *value).abs() > 1e-4 {
                         *value = next;
@@ -8515,7 +8492,7 @@ fn paint_title_bar_icon_with_color(
         }
         TitleBarIcon::Wallpaper => {
             if let Some(&texture_id) = WALLPAPER_TEXTURE_ID.get() {
-                let icon_rect = egui::Rect::from_center_size(center, Vec2::splat(18.0));
+                let icon_rect = icon_bounds(painter, center, 18.);
                 painter.image(
                     texture_id,
                     icon_rect,

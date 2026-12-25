@@ -223,6 +223,28 @@ impl WallpaperProviderChoice {
     }
 }
 
+// Keep legacy providers available for saved configurations and manual URLs.
+pub fn wallpaper_menu(live: bool) -> impl Iterator<Item = WallpaperProviderChoice> {
+    let ids = if live {
+        [115, 110, 100, 117, 113, 104, 109, 105, 101, 106]
+    } else {
+        [122, 109, 118, 116, 123, 119, 100, 107, 101, 104]
+    };
+    wallpaper_provider_choices(live)
+        .iter()
+        .copied()
+        .filter(move |choice| ids.contains(&choice.id()))
+}
+
+fn initial_provider(live: bool, saved: u32) -> u32 {
+    let id = normalize_wallpaper_provider(live, saved);
+    if matches!(id, URL_PROVIDER | LOCAL_PROVIDER) || wallpaper_menu(live).any(|c| c.id() == id) {
+        id
+    } else {
+        wallpaper_menu(live).next().unwrap().id()
+    }
+}
+
 pub fn wallpaper_provider_name(live: bool, id: u32) -> &'static str {
     wallpaper_provider_choices(live)
         .iter()
@@ -2334,8 +2356,8 @@ impl WallpaperController {
             .live_interval_mins
             .min(MAX_WALLPAPER_INTERVAL_MINS);
         let saved_static_provider =
-            normalize_wallpaper_provider(false, preferences.static_provider);
-        let saved_live_provider = normalize_wallpaper_provider(true, preferences.live_provider);
+            initial_provider(false, preferences.static_provider);
+        let saved_live_provider = initial_provider(true, preferences.live_provider);
         let saved_static_cat =
             supported_wallpaper_category(false, saved_static_provider, preferences.static_category);
         let saved_live_cat =
@@ -9211,6 +9233,22 @@ mod tests {
             let local = wallpaper_local_choices(live);
             assert!(local.iter().all(|id| !choices.contains(id)));
             assert_eq!(local.contains(&LIVE_PLAYLIST_CATEGORY), live);
+        }
+    }
+
+    #[test]
+    fn wallpaper_menus_offer_ten_independent_catalogs() {
+        for live in [true, false] {
+            let mut ids = HashSet::new();
+            for choice in wallpaper_menu(live) {
+                assert!(ids.insert(choice.id()));
+                assert_eq!(initial_provider(live, choice.id()), choice.id());
+                let WallpaperProviderChoice::Catalog(source) = choice else { panic!() };
+                assert!(source.assets.len() >= 3);
+            }
+            assert_eq!(ids.len(), 10);
+            assert!(ids.contains(&initial_provider(live, 0)));
+            assert_eq!(initial_provider(live, URL_PROVIDER), URL_PROVIDER);
         }
     }
 

@@ -943,32 +943,6 @@ impl Stage {
         let stage_live = is_interactive
             && self.layout.enabled
             && (self.layout.auto_mode || !self.layout.tracks.is_empty());
-        p.text(
-            center,
-            egui::Align2::CENTER_CENTER,
-            "+",
-            egui::FontId::monospace(16.0),
-            if is_interactive {
-                Color32::WHITE
-            } else {
-                Color32::from_rgb(100, 105, 115)
-            },
-        );
-        let hint_color = Color32::from_rgba_unmultiplied(170, 178, 192, 110);
-        p.text(
-            egui::pos2(rect.left() + 5.0, center.y - 2.0),
-            egui::Align2::LEFT_BOTTOM,
-            "L",
-            egui::FontId::proportional(8.0),
-            hint_color,
-        );
-        p.text(
-            egui::pos2(rect.right() - 5.0, center.y - 2.0),
-            egui::Align2::RIGHT_BOTTOM,
-            "R",
-            egui::FontId::proportional(8.0),
-            hint_color,
-        );
         let mut changed = false;
         let mut to_remove = None;
         let mut point_interacted = false;
@@ -1057,38 +1031,12 @@ impl Stage {
             if self.selected == i && is_interactive {
                 p.circle_stroke(visual_pt, 5.8, Stroke::new(1.0_f32, color));
             }
-            let (channel_name, desc) = channel_info(&t.name);
-            let side = if t.x < -0.2 {
-                "left"
-            } else if t.x > 0.2 {
-                "right"
-            } else {
-                "center"
-            };
-            let depth = if t.y < -0.2 {
-                "front"
-            } else if t.y > 0.2 {
-                "back"
-            } else {
-                "middle"
-            };
-            let z_pct = (z * 100.0).round() as i32;
-            let elev_lbl = if z > 0.05 {
-                format!("↑+{z_pct}%")
-            } else if z < -0.05 {
-                format!("↓{z_pct}%")
-            } else {
-                "0%".to_string()
-            };
             if is_interactive {
                 r.on_hover_cursor(if shift_held {
                     egui::CursorIcon::ResizeVertical
                 } else {
                     egui::CursorIcon::Grab
-                })
-                .on_hover_text(format!(
-                    "● {channel_name} · [{side}, {depth}, Z:{elev_lbl}]\n{desc}\n\n• Drag to move the sound.\n• Scroll or hold Shift and drag to adjust height.\n• Right-click to remove the point."
-                ));
+                });
             }
         }
 
@@ -1136,25 +1084,7 @@ impl Stage {
                     })
                 })
                 .collect();
-            let mut occupied: Vec<egui::Rect> = active_dots
-                .iter()
-                .map(|(_, pt, _, _)| egui::Rect::from_center_size(*pt, Vec2::splat(10.0)))
-                .collect();
-            let label_font = egui::FontId::proportional(7.5);
-            let bounds = rect.shrink(3.0);
-            let offsets = [
-                (Vec2::new(0.0, -7.0), egui::Align2::CENTER_BOTTOM),
-                (Vec2::new(0.0, 8.0), egui::Align2::CENTER_TOP),
-                (Vec2::new(8.0, 0.0), egui::Align2::LEFT_CENTER),
-                (Vec2::new(-8.0, 0.0), egui::Align2::RIGHT_CENTER),
-                (Vec2::new(7.0, -7.0), egui::Align2::LEFT_BOTTOM),
-                (Vec2::new(-7.0, -7.0), egui::Align2::RIGHT_BOTTOM),
-                (Vec2::new(7.0, 7.0), egui::Align2::LEFT_TOP),
-                (Vec2::new(-7.0, 7.0), egui::Align2::RIGHT_TOP),
-                (Vec2::new(0.0, -17.0), egui::Align2::CENTER_BOTTOM),
-                (Vec2::new(0.0, 18.0), egui::Align2::CENTER_TOP),
-            ];
-            for &(label, pt, az, dot_color) in &active_dots {
+            for &(_, pt, az, dot_color) in &active_dots {
                 p.circle_filled(pt, 8.0, dot_color.gamma_multiply(0.24));
                 if az.abs() > 0.08 {
                     p.circle_stroke(
@@ -1164,26 +1094,6 @@ impl Stage {
                     );
                 }
                 p.circle_filled(pt, 3.6, dot_color);
-                let label_size = Vec2::new(label.len() as f32 * 4.5 + 3.0, 10.0);
-                let mut chosen = (pt + offsets[0].0, offsets[0].1);
-                for &(delta, align) in &offsets {
-                    let anchor = pt + delta;
-                    let candidate = align.anchor_size(anchor, label_size);
-                    if bounds.contains_rect(candidate)
-                        && !occupied.iter().any(|r| r.intersects(candidate))
-                    {
-                        chosen = (anchor, align);
-                        occupied.push(candidate);
-                        break;
-                    }
-                }
-                p.text(
-                    chosen.0,
-                    chosen.1,
-                    label,
-                    label_font.clone(),
-                    dot_color.gamma_multiply(0.92),
-                );
             }
         }
 
@@ -1212,14 +1122,7 @@ impl Stage {
                 changed = true;
             }
         } else if is_interactive && !point_interacted {
-            let hover_msg = if self.layout.enabled && self.layout.auto_mode {
-                "3D Sound Stage (8-channel spatial audio)\nPosition sound in real time for games, music and movies.\nClick to add a point and switch to manual control."
-            } else {
-                "3D Sound Stage (Live Audio)\nClick to add and activate a point.\nDrag to move it left, right, forward or back.\nRight-click to remove it."
-            };
-            bg_resp
-                .on_hover_cursor(egui::CursorIcon::Crosshair)
-                .on_hover_text(hover_msg);
+            bg_resp.on_hover_cursor(egui::CursorIcon::Crosshair);
         }
 
         changed
@@ -1279,11 +1182,6 @@ impl Stage {
                     dirty = true;
                     ui.close();
                 }
-                ui.label(
-                    RichText::new("3D Profile")
-                        .size(8.5)
-                        .color(Color32::from_rgb(155, 162, 175)),
-                );
                 for i in volume_boss_dsp::PROFILE_MENU {
                     let item_prof = volume_boss_dsp::HrtfProfile::from_u8(i as u8);
                     let selected = *hrtf_profile == i;
@@ -1499,6 +1397,7 @@ mod tests {
         use egui::{Event, Modifiers, PointerButton};
         let ctx = egui::Context::default();
         let mut stage = Stage::default();
+        let center = std::cell::Cell::new(egui::Pos2::ZERO);
         let frame = |stage: &mut Stage, events: Vec<Event>| {
             ctx.run(
                 egui::RawInput {
@@ -1509,23 +1408,11 @@ mod tests {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         ui.set_width(128.);
                         ui.set_height(72.);
+                        center.set(ui.available_rect_before_wrap().center());
                         stage.controls(ui, true);
                     });
                 },
             )
-        };
-        let label_center = |output: &egui::FullOutput, label: &str| {
-            output
-                .shapes
-                .iter()
-                .filter_map(|s| match &s.shape {
-                    egui::Shape::Text(t) if t.galley.text() == label => {
-                        Some(t.pos + t.galley.size() * 0.5)
-                    }
-                    _ => None,
-                })
-                .min_by(|a, b| a.y.total_cmp(&b.y))
-                .unwrap()
         };
         let press = |pos, pressed| Event::PointerButton {
             pos,
@@ -1534,9 +1421,8 @@ mod tests {
             modifiers: Modifiers::NONE,
         };
         let mut output = frame(&mut stage, vec![]);
-        let left = label_center(&output, "L");
-        let right = label_center(&output, "R");
-        let canvas_center = egui::pos2((left.x + right.x) * 0.5, (left.y + right.y) * 0.5);
+        assert!(!output.shapes.iter().any(|shape| matches!(shape.shape, egui::Shape::Text(_))));
+        let canvas_center = center.get();
         assert!(!stage.layout.enabled);
         frame(
             &mut stage,
