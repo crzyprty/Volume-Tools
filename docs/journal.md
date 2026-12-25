@@ -8,7 +8,7 @@
 
 **Komutlar ve sonuçlar** — `.agents/qa.ps1 rust` exit 0 oldu. Router hedefinde 96 test geçti, 5 test atlandı. Uygulama hedefinde 69 test geçti, 24 test atlandı. Yeni RAW kazanç testi 1/1 başarılı. `.agents/qa.ps1 web` Chrome’da 360, 1280 ve 1920 pikselde 6/6 başarılı oldu. İlk web koşusu eski `+100 dB before linked peak protection` beklentisi nedeniyle başarısız oldu, test beklentisi yeni doğrusal kazanç metnine çekilince tekrar başarılı oldu. `.agents/qa.ps1 setup` exit 0 oldu. DSP öz sınaması ve korumalı çıkış öz sınaması başarılı.
 
-**Paket ve uzak durum** — `../dist/VolumeTools-Setup.exe` 1.3.13, imzasız, SHA-256 `B64DC615DF311D2905085585517D97497DE05E0CD48B4E937AE6AACC7269545E`. `../dist/VolumeTools-Setup-Test.exe` 1.3.13, `CN=Volume Tools Development` test imzası geçerli, SHA-256 `60675A28FC1D9616087CA5C9F2CD89D30A1B681E6BE54509591DD8B750C78271`. Windows ses sürücüsü bu makinede Kod 52 ile engelli, fiziksel hoparlör dinlemesi yapılamadı. Bu değişiklikler henüz commit ve push edilmedi, sonraki adım kaynak ve raporu gönderip Actions sonucunu doğrulamak.
+**Paket ve uzak durum** — `../dist/VolumeTools-Setup.exe` 1.3.13, imzasız, SHA-256 `B64DC615DF311D2905085585517D97497DE05E0CD48B4E937AE6AACC7269545E`. `../dist/VolumeTools-Setup-Test.exe` 1.3.13, `CN=Volume Tools Development` test imzası geçerli, SHA-256 `60675A28FC1D9616087CA5C9F2CD89D30A1B681E6BE54509591DD8B750C78271`. Windows ses sürücüsü bu makinede Kod 52 ile engelli, fiziksel hoparlör dinlemesi yapılamadı. Kaynak, rapor ve setup değişiklikleri `254b741` commit’iyle `origin/main` dalına gönderildi. Uzak Actions koşusu sonucu son kez doğrulanacak.
 
 ## 25 Aralık 2026 · 1.3.12 ses, dublaj listeleri ve kesinti onarımı
 
