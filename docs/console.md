@@ -49,3 +49,11 @@ Bu tabloyu `.agents/qa.ps1` günceller. `+local` işareti henüz commit edilmemi
 | 2026-12-24 23:04:01Z | faf105249a4b | powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\prepare-vad.ps1 | 0 | 1 |
 | 2026-12-24 23:04:02Z | faf105249a4b | cargo test --workspace --locked --no-fail-fast | 0 | 57 |
 | 2026-12-24 23:05:11Z | faf105249a4b+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 237 |
+| 2026-12-25 01:20:35Z | 13471fc544ce+local | cmd.exe /d /c scripts\build-setup.cmd | 101 | 93 |
+| 2026-12-25 01:22:34Z | 13471fc544ce+local | cmd.exe /d /c scripts\build-setup.cmd | 101 | 19 |
+| 2026-12-25 01:24:31Z | 13471fc544ce+local | cmd.exe /d /c scripts\build-setup.cmd | 101 | 9 |
+| 2026-12-25 03:45:52Z | 13471fc544ce+local | powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\prepare-vad.ps1 | 0 | 0 |
+| 2026-12-25 03:48:07Z | 13471fc544ce+local | npm.cmd test | 0 | 39 |
+| 2026-12-25 03:47:39Z | 13471fc544ce+local | cargo test --workspace --locked --no-fail-fast | 0 | 155 |
+| 2026-12-25 03:45:52Z | 13471fc544ce+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 342 |
+| 2026-12-25 03:51:38Z | 13471fc544ce+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 26 |

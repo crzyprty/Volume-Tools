@@ -807,31 +807,53 @@ pub fn sync_all() -> Result<(PathBuf, PathBuf), String> {
     if !enabled() {
         return Err("Automatic downloads paused".into());
     }
-    report("Checking files...");
-    let choices = selected();
-    let choice = choices.unwrap_or_default().asr;
+    report("Checking all model files...");
     let cache = cache_dir()?;
     let vad = install_vad(&cache)?;
-    let model = if let Some(pack) = choice.archive() {
-        pack.install()?
-    } else {
-        let _lock = lock(&cache)?;
-        ensure_cached(
-            &cache,
-            choice.whisper().ok_or("Unknown speech model")?,
-            choice.existing(&folders(&cache), false),
-        )?
+
+    let choices = selected().unwrap_or_default();
+    let mut failure = None;
+    let mut attempt = |job: &dyn Fn() -> Result<(), String>| -> Result<(), String> {
+        if !enabled() || RECHECK.load(Ordering::Acquire) {
+            return Err("Sync interrupted".into());
+        }
+        if let Err(error) = job() {
+            failure.get_or_insert(error);
+        }
+        Ok(())
     };
-    if choice.gpu() && !RECHECK.load(Ordering::Acquire) {
-        sync_pack(QDIR, &QWEN)?;
+    let speech = |asr: Asr| {
+        if let Some(pack) = asr.archive() {
+            return pack.install().map(|_| ());
+        }
+        let model = asr.whisper().ok_or("Unknown speech model")?;
+        let _lock = lock(&cache)?;
+        ensure_cached(&cache, model, find_existing(&folders(&cache), model)).map(|_| ())
+    };
+    attempt(&|| speech(choices.asr))?;
+    attempt(&|| sync_selected(choices))?;
+    attempt(&|| sync_pack(QDIR, &QWEN))?;
+    for &(mt, _, _) in Mt::MENU {
+        let (name, files) = mt.pack();
+        attempt(&|| sync_pack(name, files))?;
     }
-    if let Some(c) = choices
-        && !RECHECK.load(Ordering::Acquire)
-    {
-        sync_selected(c)?;
+    attempt(&|| sync_pack(VOICE_DIR, &SUPER))?;
+    attempt(&|| sync_pack("supertonic-2", SUPER2))?;
+    for &(voice, _, _) in Voice::MENU {
+        if let Some(pack) = voice.archive() {
+            attempt(&|| pack.install().map(|_| ()))?;
+        }
+    }
+    for &(asr, _, _) in Asr::MENU {
+        if !matches!(asr, Asr::Auto | Asr::Qwen) {
+            attempt(&|| speech(asr))?;
+        }
+    }
+    if let Some(error) = failure {
+        return Err(error);
     }
     report("");
-    Ok((model, vad))
+    Ok((find_existing(&folders(&cache), &WHISPER).ok_or("Missing Whisper")?, vad))
 }
 
 fn find_existing(folders: &[PathBuf], model: &Model) -> Option<PathBuf> {

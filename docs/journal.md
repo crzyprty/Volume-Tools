@@ -2,6 +2,26 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 25 Aralık 2026 · 3D Studio ve kurulum doğrulaması
+
+**Kapsam** — src/main.rs içinde mevcut birleştirilmiş yerleşim korundu. Listening Profile telemetrinin altında aynı kartta. Conf ve Save düğmeleri, temel profil kaydı ve sade listeler düzenlendi. src/dubbing/models.rs hızlı listeyle sınırlı ilk denemeden sonra tüm menüleri tarıyor. src/stage.rs, assets/faq.html ve assets/privacy.html güncellendi.
+
+**Denemeler** — git fetch origin ile 13471fc doğrulandı. Visual Studio ve Ninja çakışması nedeniyle başarısız olan Whisper release CMake build klasörü ayrıldı. VS x64 ve Ninja ile .agents/qa.ps1 prepare, scripts/prepare-ort.ps1, rust (460 geçti, 59 atlandı), cargo test --locked --bin volume-tools window_fit (3/3), npm ci --ignore-scripts ve web (Chrome 6/6) başarılı. setup iki kez geçti, DSP OK. Kullanılmayan kod ve bağlayıcı uyarıları sürüyor. Get-FileHash ve Get-AuthenticodeSignature ile yerel 1.3.11 paketleri denetlendi.
+
+- Standart imzasız ABEE6D83ACC925F0945F5490A40E3DFB786F9C23E7D6770360E4269B12ADF2E0
+- Test imzası geçerli 9ACDDD2733AD6620CFC9877A11D6BE0966486E22724677DD8FD71692CE2B03CC
+
+**Devam** — Kurulum çalıştırılmadı. Görsel kontrol, tam katalog indirmesi ve fiziksel ses testi bekliyor. Yeni uygulama sürümü yayımlanmadı.
+## 25 Aralık 2026 · Otomatik tam model eşitlemesi ve sade model menüsü
+
+**Amaç** — Update etkin olduğunda seçili tek model yerine katalogdaki tüm çevrimdışı modelleri doğrulayarak indirmek, model satırındaki Test ve dil kısayolunu kaldırmak, 3D mod listesini sadeleştirmek.
+
+**Değişiklikler** — `src/dubbing/models.rs` artık Whisper varyantlarını, Qwen, M2M100, Hy-MT3, OPUS yönlerini, Supertonic paketlerini ve katalogdaki ASR/voice arşivlerini Update açıkken sırayla indirip SHA-256 ile doğruluyor. `src/main.rs` model satırındaki Test ve dil açılır menüsünü kaldırıyor, Custom Profile seçeneğini menüden çıkarıp sarı dişli ayar erişimini koruyor. `src/main.rs` ve `src/stage.rs` listelerdeki ayraç çizgilerini kaldırıyor.
+
+**Kontrol** — `cargo check --locked --bin volume-tools` başarılı. Biçim kontrolü depoda önceden var olan çok sayıdaki rustfmt farkı nedeniyle temiz değil. Model indirme işlemi ağ ve disk alanına bağlıdır, bu nedenle tam katalog indirmesi bu kontrolde başlatılmadı.
+
+**Sıradaki iş** — Windows arayüzünde tam katalog indirme ilerlemesini gözlemlemek ve fiziksel sesi sınamak.
+
 ## 25 Aralık 2026 · Sürücü derlemesi ve imzasız geliştirici ön sürümü
 
 **Kapsam** — Ana dalda `git fetch origin`, `git status -sb` ve geçmiş karşılaştırmasıyla temiz `faf1052` ve [önceki başarılı çalışma](https://github.com/crzyprty/Volume-Tools/actions/runs/51652443159) doğrulandı. [Sürücü deposu](https://github.com/crzyprty/Volume-Tools-Driver) başlangıçta `8429ee3` üzerindeydi. `driver/.github/workflows/driver.yml` Windows 2022 ve WDK 26100 ile derler. Ön sürüm yayınlama işi yalnız sürümle eşleşen ön sürüm etiketinde ve güncel ana dalda çalışır. `driver/scripts/` içindeki derleme, doğrulama ve ön sürüm betikleri, INF, README, imza politikası ve [Türkçe yönerge](surucu-imzalama.md) güncellendi. Ana depodaki `scripts/build-driver.ps1` da aynı betiğe yönlendirildi. Çıktılar `driver/target/` altına yazılıyor.

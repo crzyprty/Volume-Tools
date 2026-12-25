@@ -515,56 +515,6 @@ fn render_speech_models(ui: &mut egui::Ui, choices: &mut dubbing::models::Choice
 }
 
 #[cfg(windows)]
-fn local_languages(ui: &mut egui::Ui, source: &mut String, target: &mut String) -> bool {
-    fn short(tag: &str) -> String {
-        match tag {
-            SOURCE_LANGUAGE_AUTO => "Auto".into(),
-            "en-GB" | "zh-TW" => tag.to_owned(),
-            _ => tag.split('-').next().unwrap_or(tag).to_uppercase(),
-        }
-    }
-    let mut changed = false;
-    ui.menu_button(format!("{} → {}", short(source), short(target)), |ui| {
-        ui.set_width(300.);
-        ui.columns(2, |cols| {
-            for (i, current) in [source, target].into_iter().enumerate() {
-                let ui = &mut cols[i];
-                ui.strong(if i == 0 { "Spoken" } else { "Dubbed" });
-                egui::ScrollArea::vertical()
-                    .id_salt(("dub-language", i))
-                    .max_height(248.)
-                    .show(ui, |ui| {
-                        let auto = (i == 0).then_some((
-                            SOURCE_LANGUAGE_AUTO,
-                            "Auto",
-                            "Detect or use the model source",
-                        ));
-                        for (tag, name, hint) in auto.into_iter().chain(TARGET_LANGUAGES) {
-                            if ui
-                                .selectable_label(current == tag, name)
-                                .on_hover_text(hint)
-                                .clicked()
-                                && current != tag
-                            {
-                                *current = tag.to_owned();
-                                if i == 0 {
-                                    save_source_language(tag);
-                                } else {
-                                    save_target_language(tag);
-                                }
-                                changed = true;
-                            }
-                        }
-                    });
-            }
-        });
-    })
-    .response
-    .on_hover_text("Spoken → Dubbed language · Changes apply immediately");
-    changed
-}
-
-#[cfg(windows)]
 fn render_dubbing_settings_body(
     ui: &mut egui::Ui,
     settings: &mut dubbing::TranslationSettings,
@@ -600,7 +550,6 @@ fn render_dubbing_settings_body(
             .selected_text(RichText::new(provider_label(settings.provider)).size(11.5).color(GOLD_BRIGHT))
             .width(ui.available_width().min(260.)).height(300.).truncate().show_ui(ui, |ui| {
                 for provider in Provider::SERVICES {
-                    if provider == Provider::Custom { ui.separator(); }
                     ui.selectable_value(&mut settings.provider, provider, provider_label(provider));
                 }
             });
@@ -629,15 +578,10 @@ fn render_dubbing_settings_body(
                         Err(error) => error,
                     });
                 }
-                model_list.test_button(ui, settings, status);
                 ui.checkbox(&mut model_list.all_models, "All models")
                     .on_hover_text(
                         "Show the full library, including Auto, Windows and earlier selections.",
                     );
-                if local_languages(ui, source, target) {
-                    model_list.test = None;
-                    *status = None;
-                }
                 let spoken = (source != SOURCE_LANGUAGE_AUTO).then_some(source.as_str());
                 let issue = settings.local.validate(spoken, target).err();
                 let progress = dubbing::models::status();
@@ -802,9 +746,8 @@ fn render_dubbing_settings_body(
         let save =
             egui::Button::new(RichText::new("Save").size(11.5)).min_size(Vec2::new(56.0, 20.0));
         let save_clicked = ui.horizontal(|ui| {
-            ui.add_space(((ui.available_width() - 124.) * 0.5).max(0.));
+            ui.add_space(((ui.available_width() - 56.) * 0.5).max(0.));
             let clicked = ui.add_enabled(can_save, save).clicked();
-            model_list.test_button(ui, settings, status);
             clicked
         }).inner;
         if save_clicked || (can_save && save_on_enter) {
@@ -1635,52 +1578,6 @@ struct TranslationModelList {
 
 #[cfg(windows)]
 impl TranslationModelList {
-    fn test_button(&mut self, ui: &mut egui::Ui, settings: &dubbing::TranslationSettings, status: &mut Option<String>) {
-        if let Some((original, rx)) = &self.test {
-            match rx.try_recv() {
-                Err(mpsc::TryRecvError::Empty) => ui.ctx().request_repaint_after(Duration::from_millis(150)),
-                result => {
-                    if original == settings {
-                        *status = Some(match result {
-                            Ok(Ok(message)) | Ok(Err(message)) => message,
-                            Err(_) => "Translation test stopped".into(),
-                        });
-                    }
-                    self.test = None;
-                }
-            }
-        }
-        let local = settings.provider == dubbing::TranslationProvider::Local;
-        let hint = if local {
-            "Translate a fixed sample with the selected local model. Save first to download it."
-        } else {
-            "Sends a fixed sample for the selected languages to this provider. API charges may apply."
-        };
-        if ui
-            .add_enabled(
-                self.test.is_none(),
-                egui::Button::new(if self.test.is_some() {
-                    "Testing…"
-                } else {
-                    "Test"
-                }),
-            )
-            .on_hover_text(hint)
-            .clicked()
-        {
-            let (tx, rx) = mpsc::channel();
-            let config = settings.clone();
-            let ctx = ui.ctx().clone();
-            if std::thread::Builder::new().name("translation-test".into()).spawn(move || {
-                let _ = tx.send(dubbing::test_translation(&config));
-                ctx.request_repaint();
-            }).is_ok() {
-                self.test = Some((settings.clone(), rx));
-                *status = None;
-            } else { *status = Some("Could not start test".into()); }
-        }
-    }
-
     fn poll(&mut self, ctx: &egui::Context, request: Option<dubbing::ModelListRequest>) {
         use dubbing::ModelListError::Failed;
 
@@ -2356,6 +2253,10 @@ impl VolumeToolsApp {
             sound_3d_studio_open: false,
             #[cfg(windows)]
             listening_panel: listening_panel::Panel::load(),
+            #[cfg(windows)]
+            sound_3d_studio_copy_idx: setting_values::read("StudioBasePreset")
+                .map(|v| v as usize).filter(|v| volume_boss_dsp::ROOM_MENU.contains(v)).unwrap_or(0),
+            #[cfg(not(windows))]
             sound_3d_studio_copy_idx: 0,
             stage,
             last_stage_params: stage_params,
@@ -3779,7 +3680,7 @@ impl VolumeToolsApp {
                     ui.add_enabled(false, egui::Button::new("Update · Store"));
                 } else if feature_switch(ui, "Update", self.automatic_updates_enabled)
                     .on_hover_text(
-                        "Check for app updates and sync required components automatically",
+                        "Update the app and download all local dubbing models (over 30 GB)",
                     )
                     .clicked()
                 {
@@ -4067,7 +3968,6 @@ impl VolumeToolsApp {
                         for choice in wallpaper::wallpaper_provider_choices(live) {
                             let id = choice.id();
                             if id == wallpaper::URL_PROVIDER {
-                                ui.separator();
                             }
                             if ui.selectable_label(provider == id, choice.label(live)).clicked() {
                                 focus_url = id == wallpaper::URL_PROVIDER;
@@ -4493,18 +4393,6 @@ impl VolumeToolsApp {
                             self.commit_volume_input();
                         }
 
-                        #[cfg(windows)]
-                        if !self.routing_enabled {
-                            let rect = egui::Rect::from_center_size(
-                                egui::pos2(value.rect.center().x, row_rect.bottom() - 8.0),
-                                Vec2::new(108.0, 16.0),
-                            );
-                            if ui.put(rect, egui::Button::new("Enable Engine").small().frame(false))
-                                .on_hover_text("Start audio processing for boost, 3D and device selection").clicked()
-                            {
-                                self.set_routing_enabled(true);
-                            }
-                        }
                         let warning_rect = warning_box_rect(row_rect, value.rect.right());
                         show_hearing_warning(ui, warning_rect);
                     },
@@ -4653,17 +4541,13 @@ impl VolumeToolsApp {
                                 "No system audio", egui::FontId::proportional(11.), GOLD);
                         }
 
-                        let gear_center = stage_rect.right_top() + Vec2::new(-14.,14.);
-                        let gear = ui.interact(egui::Rect::from_center_size(gear_center,Vec2::splat(24.)),
-                            ui.id().with("custom-3d-settings"),egui::Sense::click())
-                            .on_hover_text("Custom 3D settings");
-                        if gear.clicked() { self.sound_3d_studio_open = true; }
-                        let ink = if gear.hovered() { GOLD_BRIGHT } else { GOLD };
-                        ui.painter().circle_filled(gear_center,10.,theme_colors(oled).0);
-                        ui.painter().circle_stroke(gear_center,4.5,Stroke::new(2.7_f32,ink));
-                        for tooth in 0..8 {
-                            let dir=Vec2::angled(tooth as f32 * std::f32::consts::FRAC_PI_4);
-                            ui.painter().line_segment([gear_center+dir*5.,gear_center+dir*7.5],Stroke::new(2.5_f32,ink));
+                        let conf = egui::Rect::from_min_size(
+                            stage_rect.right_top() + Vec2::new(-51., 4.), Vec2::new(47., 21.),
+                        );
+                        let button = egui::Button::new(RichText::new("Conf").size(10.5).strong()
+                            .color(Color32::from_rgb(24, 20, 8))).fill(GOLD).corner_radius(5.);
+                        if ui.put(conf, button).on_hover_text("Custom 3D settings").clicked() {
+                            self.sound_3d_studio_open = true;
                         }
 
                         // Column 2: 3D Stage, Mode & Motion Dropdowns & 2 Sliders
@@ -4772,31 +4656,6 @@ impl VolumeToolsApp {
                                                         }
                                                         ui.close();
                                                     }
-                                                    ui.separator();
-
-                                                    let custom_idx =
-                                                        volume_boss_dsp::SOUND_3D_CUSTOM_MODE
-                                                            as usize;
-                                                    let custom_active =
-                                                        self.sound_3d_processing_enabled
-                                                            && self.sound_3d_mode == custom_idx;
-                                                    let (custom_name, custom_desc) =
-                                                        SOUND_3D_MODES[custom_idx];
-                                                    if ui
-                                                        .selectable_label(
-                                                            custom_active,
-                                                            custom_name,
-                                                        )
-                                                        .on_hover_text(custom_desc)
-                                                        .clicked()
-                                                    {
-                                                        self.sound_3d_mode = custom_idx;
-                                                        ui.close();
-                                                        #[cfg(windows)]
-                                                        save_sound_3d_mode(custom_idx);
-                                                        self.activate_3d_selection(true);
-                                                    }
-                                                    ui.separator();
 
                                                     for i in volume_boss_dsp::ROOM_MENU {
                                                         let (name, desc) = &SOUND_3D_MODES[i];
@@ -4972,25 +4831,18 @@ impl VolumeToolsApp {
                             .color(Color32::from_rgb(235, 238, 245)),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let is_custom = self.sound_3d_processing_enabled &&
-                            self.sound_3d_mode == volume_boss_dsp::SOUND_3D_CUSTOM_MODE as usize;
-                        let use_btn = egui::Button::new(
-                            RichText::new(if is_custom { "Live ✓" } else { "Activate" })
-                                .size(10.0)
-                                .strong()
-                                .color(if is_custom {
-                                    Color32::from_rgb(24, 20, 8)
-                                } else {
-                                    GOLD_BRIGHT
-                                }),
-                        )
-                        .fill(if is_custom { GOLD } else { input_bg })
-                        .stroke(Stroke::new(
-                            1.0_f32,
-                            if is_custom { GOLD_BRIGHT } else { card_border },
-                        ))
-                        .corner_radius(egui::CornerRadius::same(6));
-                        if ui.add_sized([66.0, 24.0], use_btn).clicked() {
+                        let save = egui::Button::new(RichText::new("Save").size(10.5).strong()
+                            .color(Color32::from_rgb(24, 20, 8))).fill(GOLD).corner_radius(5.);
+                        if ui.add_sized([66., 24.], save).clicked() {
+                            #[cfg(windows)]
+                            {
+                                queue_reg_u32("StudioBasePreset", self.sound_3d_studio_copy_idx as u32);
+                                save_sound_3d_custom_profile(
+                                    self.sound_3d_custom_profile,
+                                    self.sound_3d_custom_room_percent,
+                                    self.sound_3d_custom_elev_code,
+                                );
+                            }
                             activate_custom(self);
                         }
 
@@ -5028,15 +4880,6 @@ impl VolumeToolsApp {
                 });
             });
 
-        ui.add_space(4.0);
-
-        #[cfg(windows)]
-        egui::Frame::new().fill(card_bg).stroke(Stroke::new(1.0_f32, card_border))
-            .corner_radius(12).inner_margin(egui::Margin::symmetric(14, 9))
-            .show(ui, |ui| {
-                ui.set_width(inner_w);
-                self.listening_panel.show(ui, self.sound_3d_enabled && self.sound_3d_processing_enabled);
-            });
         ui.add_space(4.0);
 
         // 2. Main 8-Parameter + Defaults Custom Profile Card
@@ -5397,6 +5240,14 @@ impl VolumeToolsApp {
                                 .color(Color32::from_rgb(185, 145, 255)),
                         );
                     });
+                }
+                #[cfg(windows)]
+                {
+                    ui.add_space(6.0);
+                    self.listening_panel.show(
+                        ui,
+                        self.sound_3d_enabled && self.sound_3d_processing_enabled,
+                    );
                 }
             });
     }
@@ -8557,7 +8408,6 @@ fn show_about_tooltip(response: egui::Response) {
                     .color(Color32::from_rgb(205, 209, 218)),
             );
             ui.add_space(4.0);
-            ui.separator();
             ui.add_space(5.0);
             ui.label(RichText::new("QUICK GUIDE").size(10.5).strong().color(GOLD));
         });
@@ -8572,7 +8422,6 @@ fn show_about_tooltip(response: egui::Response) {
             ui.add(egui::Label::new(RichText::new(line).size(10.0).color(MUTED)).wrap());
         }
         ui.add_space(5.0);
-        ui.separator();
         ui.add_space(4.0);
         ui.vertical_centered(|ui| {
             ui.label(

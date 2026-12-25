@@ -1279,7 +1279,6 @@ impl Stage {
                     dirty = true;
                     ui.close();
                 }
-                ui.separator();
                 ui.label(
                     RichText::new("3D Profile")
                         .size(8.5)
