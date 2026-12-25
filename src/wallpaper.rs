@@ -223,20 +223,33 @@ impl WallpaperProviderChoice {
     }
 }
 
-// Keep legacy providers available for saved configurations and manual URLs.
+fn legacy_hubble_id(live: bool) -> u32 {
+    if live { 117 } else { 118 }
+}
+
 pub fn wallpaper_menu(live: bool) -> impl Iterator<Item = WallpaperProviderChoice> {
     let ids = if live {
-        [115, 110, 100, 117, 113, 104, 109, 105, 101, 106]
+        [115, 110, 100, 113, 104, 109, 105, 101, 106]
     } else {
-        [122, 109, 118, 116, 123, 119, 100, 107, 101, 104]
+        [122, 109, 116, 123, 119, 100, 107, 101, 104]
     };
+    // Keep the existing provider order and default in each mode.
     wallpaper_provider_choices(live)
         .iter()
         .copied()
-        .filter(move |choice| ids.contains(&choice.id()))
+        .filter_map(move |choice| {
+            if choice.id() == legacy_hubble_id(live) {
+                Some(WallpaperProviderChoice::Automatic(WIKIMEDIA_PROVIDER))
+            } else {
+                ids.contains(&choice.id()).then_some(choice)
+            }
+        })
 }
 
 fn initial_provider(live: bool, saved: u32) -> u32 {
+    if saved == legacy_hubble_id(live) {
+        return WIKIMEDIA_PROVIDER;
+    }
     let id = normalize_wallpaper_provider(live, saved);
     if matches!(id, URL_PROVIDER | LOCAL_PROVIDER) || wallpaper_menu(live).any(|c| c.id() == id) {
         id
@@ -9237,16 +9250,22 @@ mod tests {
     }
 
     #[test]
-    fn wallpaper_menus_offer_ten_independent_catalogs() {
+    fn wallpaper_menus_offer_ten_providers_including_wikimedia() {
         for live in [true, false] {
             let mut ids = HashSet::new();
             for choice in wallpaper_menu(live) {
                 assert!(ids.insert(choice.id()));
                 assert_eq!(initial_provider(live, choice.id()), choice.id());
-                let WallpaperProviderChoice::Catalog(source) = choice else { panic!() };
-                assert!(source.assets.len() >= 3);
+                assert_ne!(choice.label(live), "ESA Hubble");
+                if let WallpaperProviderChoice::Catalog(source) = choice {
+                    assert!(source.assets.len() >= 3);
+                } else {
+                    assert_eq!(choice.label(live), "Wikimedia");
+                }
             }
             assert_eq!(ids.len(), 10);
+            assert!(ids.contains(&WIKIMEDIA_PROVIDER));
+            assert_eq!(initial_provider(live, legacy_hubble_id(live)), WIKIMEDIA_PROVIDER);
             assert!(ids.contains(&initial_provider(live, 0)));
             assert_eq!(initial_provider(live, URL_PROVIDER), URL_PROVIDER);
         }

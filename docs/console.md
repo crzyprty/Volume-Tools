@@ -74,3 +74,6 @@ Bu tabloyu `.agents/qa.ps1` günceller. `+local` işareti henüz commit edilmemi
 | 2026-12-25 04:15:08Z | 84c24156a164+local | cargo test --workspace --locked --no-fail-fast | 0 | 27 |
 | 2026-12-25 04:14:48Z | 84c24156a164+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 131 |
 | 2026-12-25 04:17:03Z | 84c24156a164+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 133 |
+| 2026-12-25 17:55:06Z | 76ecaf4f7570+local | powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\prepare-vad.ps1 | 0 | 1 |
+| 2026-12-25 17:55:07Z | 76ecaf4f7570+local | cargo test --workspace --locked --no-fail-fast | 0 | 84 |
+| 2026-12-25 17:56:31Z | 76ecaf4f7570+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 237 |

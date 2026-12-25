@@ -2,6 +2,10 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 25 Aralık 2026 · Static ve Live için Wikimedia
+
+76ecaf4 tabanında src/wallpaper.rs içindeki iki menüde ESA Hubble yerine Wikimedia seçilebilir. Eski kayıtlar Live 117 ve Static 118 için Wikimedia'ya yönlendirilir. Diğer dokuz kaynağın sırası korunur. .agents/qa.ps1 prepare, scripts/prepare-ort.ps1 ve .agents/qa.ps1 rust başarılı. On benzersiz sağlayıcı ve kayıt geçişini sınayan test dahil 463 geçti, 59 atlandı, hata yok. git diff --check geçti. Gerçek masaüstünde çevrimiçi medya oynatma sınanmadı. .agents/qa.ps1 setup ve DSP öz sınaması geçti. Get-FileHash ve Get-AuthenticodeSignature ile yerel 1.3.11.0 paketleri denetlendi. Standart imzasız, test imzası geçerli. Yeni yayın yapılmadı.
+
 ## 25 Aralık 2026 · Studio, dublaj, simgeler ve duvar kâğıdı listeleri
 
 **Arayüz** — src/main.rs içinde Conf ve Save görünümü, iki sütunlu sağlayıcı alanları, Folder ana klasörü, DPI değiştikçe simge örnekleme, piksel hizası ve WGPU kenar yumuşatma düzenlendi. Studio başlığı 440 × 40, Save ile Reset 66 × 24. Reset ve çift tıklama seçilen modun değerlerini kullanır. Oda boyutu DSP ölçeğine göre en yakın yüzdeye çevrilir. src/stage.rs harita metinlerini kaldırır. src/listening_panel.rs Studio kaydırıcılarını kullanır.
