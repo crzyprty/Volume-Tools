@@ -8,7 +8,7 @@ Windows x64 desktop audio controls written in Rust. The app includes a 3D stage,
 
 ## Licensing and distribution
 
-[PolyForm Shield 1.0.0](LICENSE) covers the original application, tools, tests and documentation provided by All Tools in this revision. The terms restrict competing products, including hosted services. Noncompeting commercial use is possible. The [earlier MIT grant](licenses/Volume-Tools-MIT.txt) continues for previously released code. The [SysVAD driver](driver/README.md) uses [MS-PL](licenses/Microsoft-driver.txt). See the [licensing checklist](docs/lisanslama.md) before distribution, including the outstanding eSpeak NG review. Models have separate terms.
+[PolyForm Shield 1.0.0](LICENSE) covers the original application, tools, tests and documentation provided by All Tools in this revision. The terms restrict competing products, including hosted services. Noncompeting commercial use is possible. The [earlier MIT grant](licenses/Volume-Tools-MIT.txt) continues for previously released code. The [SysVAD driver](driver/README.md) uses [MS-PL](licenses/Microsoft-driver.txt). See the [licensing checklist](docs/lisanslama.md) before distribution. The 2.0.4 speech runtime separates phonemization from the installer. Models have separate terms.
 
 ## Windows audio
 
@@ -18,15 +18,17 @@ System-wide boost, spatial processing and EQ need a functioning Volume Tools vir
 
 Live dubbing can capture other applications independently via Windows process loopback on supported systems. It excludes this process to avoid translating its own speech. Local mode stores selected models in `%LOCALAPPDATA%\Volume Tools\models`. Online translation sends recognized text to the chosen service. See [privacy information](assets/privacy.html).
 
-## Listening and dubbing in 1.3.13
+## Listening and dubbing in 1.3.14
 
-If the volume card shows **BOOST INACTIVE**, the requested gain above 100% is pending. The card reports the current Windows level and the reason. The default route uses direct linear gain, so a high setting can exceed digital full scale and should be tested with the physical output kept low. Turning Volume off leaves the physical output level and mute state alone.
+If the volume card shows **BOOST INACTIVE**, the requested gain above 100% is pending. The card reports the current Windows level and the reason. With Amp off (the default on a fresh install), volume applies direct gain. Amp optionally restores stereo input. Neither setting uses a limiter. At 1000%, the digital gain reaches 316.23× (about +50 dB). Loud recordings can clip. Start with low device volume and lower the request if the meter shows **OVER**. On upgrade, older saved requests above 100% reset to 100% once. Turning Volume off leaves the physical output level and mute state alone.
 
 Open the 3D map gear for dialogue clarity, center level, relative head size, ear cues, independent headphone trims and the height mix. **Output** reports the endpoint format. **Check effects** compares the same Windows playback samples in memory. **Object test** plays a quiet moving sound. The optional Windows object path also works with the app’s own dubbed speech. Original game objects cannot be recovered from mixed PCM.
 
-**Display & Dubbing** offers ten provider modes. Choose **Local** for ten choices each under **Speech**, **Translate** and **Voice**. Older saved models remain active until replaced. The standard downloads total about 6.8 GB with Update enabled. Unpacking, older selections and fallback models can require more space. For English to Turkish, try Moonshine Tiny, M2M100 and Fahrettin. Set the source and target in the Dubbing card. Save checks language compatibility.
+**Display & Dubbing** offers ten provider modes. Choose **Local** for ten choices each under **Speech**, **Translate** and **Voice**. Older saved models remain active until replaced. The standard downloads total about 6.8 GB with Update enabled. Unpacking, older selections and fallback models can require more space. For English to Turkish, try Moonshine Tiny, M2M100 and Fahrettin. Set the source and target in the Dubbing card. Save checks language compatibility. After upgrading, save your Piper voice once to download the [Piper command-line tool](https://github.com/rhasspy/piper-phonemize/releases/tag/2023.11.14-4) (62 MB). It runs locally and receives text through standard input.
 
 **Duck** lowers the original audio during speech. **Speed** requests 0.75×–2.00× speech or automatically catches up to 1.28×. Double-click either slider to reset it to Auto. The player raises quiet lines by up to 6 dB and leaves headroom for the original soundtrack. Windows mixes these streams separately.
+
+[1.3.14 onarım raporu ve sınama sonuçları](docs/onarim-raporu-1.3.14.md)
 
 ## Reproduce the build
 

@@ -193,6 +193,7 @@ pub struct RouterDsp {
     requested_boost_percent: u32,
     post_gain: f64,
     post_gain_target: f32,
+    dub_bed_target: f64,
     extended_boost: bool,
     boost_output_mode: u32,
     live_route_mode: bool,
@@ -338,9 +339,7 @@ impl RouterDsp {
         }
         let mut audiophile = AudiophileEngine::new(audiophile_config)
             .unwrap_or_else(|_| AudiophileEngine::disabled(f64::from(sample_rate)));
-        // The linked master stage is only used by the explicit protected mode. Raw mode keeps
-        // the requested gain linear so a high setting behaves as a volume control rather than a
-        // level-dependent limiter.
+        // The restoration engine must never add a second gain stage.
         audiophile.set_limiter_enabled(false);
         let post_gain = if audiophile.is_enabled() {
             requested_boost_percent as f32 / 100.0
@@ -362,6 +361,7 @@ impl RouterDsp {
             requested_boost_percent,
             post_gain: f64::from(post_gain),
             post_gain_target: post_gain,
+            dub_bed_target: 1.,
             extended_boost: false,
             boost_output_mode: BOOST_OUTPUT_MODE_RAW,
             live_route_mode: false,
@@ -400,6 +400,7 @@ impl RouterDsp {
     #[cfg(target_os = "windows")]
     fn clear_pending_output(&mut self) {
         self.post_gain = 0.0;
+        self.dub_bed_target = 1.;
         self.master.reset();
         self.speech_mask.high_pass = Default::default();
         self.speech_mask.low_pass = Default::default();
@@ -542,6 +543,14 @@ impl RouterDsp {
         self.speech_mask.target = percent.min(100) as f32 / 100.0 * 0.90;
     }
 
+    // Only the dubbing guard requests a dip in the whole backing track.
+    // Callers using the speech filter alone keep the other channels intact.
+    #[cfg(target_os = "windows")]
+    fn set_dubbing_percent(&mut self, percent: u32) {
+        self.set_mask_percent(percent);
+        self.dub_bed_target = master::duck_target(percent.min(100) as f32 / 100.);
+    }
+
     pub fn prepare_listening(&mut self, pcm: &mut [f32], channels: usize, settings: Listening) {
         // SAFETY: the audio thread owns this engine for the full route.
         unsafe { self.engine.as_mut().tune_headphones(settings.head_pct, settings.pinna_pct); }
@@ -562,13 +571,16 @@ impl RouterDsp {
 
     pub fn set_boost_output_mode(&mut self, mode: u32) {
         let clamped = mode.min(BOOST_OUTPUT_MODE_LOUDNESS_OVERDRIVE);
-        if self.boost_output_mode != clamped { self.master.reset(); }
-        self.boost_output_mode = clamped;
-        if !self.protected() {
-            self.post_gain = self.post_gain.min(f64::from(self.post_gain_target));
+        if self.boost_output_mode != clamped {
+            self.master.reset();
+            self.boost_output_mode = clamped;
+            if !self.protected() {
+                // Never transfer an extended protected gain to raw playback.
+                self.post_gain = self.post_gain.min(f64::from(self.post_gain_target));
+            }
         }
         self.audiophile.set_limiter_enabled(false);
-        // The live master owns dynamics. Keep the inner renderer at unity.
+        // The core renders at unity on the live route.
         let core_mode = if clamped == BOOST_OUTPUT_MODE_LOUDNESS_OVERDRIVE {
             BOOST_OUTPUT_MODE_LOUDNESS_OVERDRIVE
         } else {
@@ -648,10 +660,10 @@ impl RouterDsp {
     }
 
     pub(crate) fn output_latency_frames(&self) -> usize {
-        if self.boost_output_mode == BOOST_OUTPUT_MODE_RAW {
-            0
-        } else {
+        if self.protected() {
             self.master.latency_frames()
+        } else {
+            0
         }
     }
 
@@ -758,9 +770,7 @@ impl RouterDsp {
         if frames == 0 {
             return (0.0, 0);
         }
-        // Raw mode is intentionally a pure linear gain path. It bypasses the linked
-        // lookahead/envelope stage so there is no limiter or loudness pumping.
-        if self.protected() && self.boost_output_mode != BOOST_OUTPUT_MODE_RAW {
+        if self.protected() {
             let restore = self.audiophile.is_enabled() && self.last_audiophile_params & 3 == 1;
             let mut gain = master::Gain {
                 current: self.post_gain,
@@ -776,13 +786,20 @@ impl RouterDsp {
             self.post_gain = gain.current;
             return result;
         }
-        let gain_step = (f64::from(self.post_gain_target) - self.post_gain) / frames as f64;
+        let target = f64::from(self.post_gain_target);
+        let gain_step = (target - self.post_gain) / frames as f64;
         let mut peak = 0.0_f32;
         let mut over_range = 0_u32;
         for frame in samples.chunks_exact_mut(channels) {
-            self.post_gain += gain_step;
+            let gain = if self.live_route_mode {
+                self.post_gain = self.master.manual_gain(self.post_gain, target);
+                self.post_gain * self.master.next_duck(self.dub_bed_target)
+            } else {
+                self.post_gain += gain_step;
+                self.post_gain
+            };
             for sample in frame {
-                let mut out = *sample * self.post_gain as f32;
+                let mut out = *sample * gain as f32;
                 if self.boost_output_mode == BOOST_OUTPUT_MODE_LOUDNESS_OVERDRIVE
                     && self.post_gain > 1.0001
                 {
@@ -793,7 +810,9 @@ impl RouterDsp {
                 over_range = over_range.saturating_add(u32::from(sample.abs() > 1.0));
             }
         }
-        self.post_gain = f64::from(self.post_gain_target);
+        if !self.live_route_mode {
+            self.post_gain = target;
+        }
         (peak, over_range)
     }
 }
@@ -1042,6 +1061,39 @@ mod tests {
         }
         assert!((reference[15999] - 0.32).abs() < 1e-5);
         assert!((reference[31999] - 0.02).abs() < 1e-5);
+    }
+
+    #[test]
+    fn raw_live_gain_follows_the_clock_through_packet_and_control_updates() {
+        fn render(rate: usize, packet: usize) -> Vec<f32> {
+            let mut dsp = RouterDsp::new(rate as f32, 100, false);
+            dsp.set_live_route_mode(true);
+            let mut output = Vec::new();
+            for request in [31_623, 100] {
+                let mut pcm = vec![0.001; rate / 10 * 2];
+                for (i, chunk) in pcm.chunks_mut(packet * 2).enumerate() {
+                    // WASAPI refreshes the settings for every capture batch.
+                    dsp.update(request, 0);
+                    // Change a tuning bit to force a control refresh mid-ramp.
+                    dsp.set_audiophile_params(((i & 1) as u32) << 9);
+                    dsp.process_interleaved(chunk, 2);
+                }
+                assert!(pcm.chunks_exact(2).all(|f| f[0] == f[1]));
+                assert_eq!(pcm.last(), Some(&(0.001 * (request as f32 / 100.))));
+                output.extend(pcm);
+            }
+            output
+        }
+        for rate in [44_100, 48_000, 96_000] {
+            let reference = render(rate, 480);
+            for packet in [1, 7, 127, 4096] {
+                assert!(reference == render(rate, packet), "{rate} Hz, packet {packet}");
+            }
+            // A +50 dB step takes several packets. Halfway through the
+            // first 100 ms the same gain should be reached at every rate.
+            let midpoint = reference[rate / 10 - 2];
+            assert!((midpoint - 0.199).abs() < 1e-6, "{rate}: {midpoint}");
+        }
     }
 
     #[test]

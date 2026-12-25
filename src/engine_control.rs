@@ -29,7 +29,7 @@ pub struct AudiophileControlSettings {
     pub declip_enabled: bool,
     pub artifact_clean_enabled: bool,
     pub oversample_2x: bool,
-    /// `0` = raw linear, `1` = Calibrate ON clean limiter, `2` = Calibrate OFF loudness overdrive
+    /// Live playback uses raw linear gain (0). Modes 1 and 2 are reserved for legacy clients.
     pub boost_mode: u8,
     pub neural_mode: u8, // 0 = Auto, 1 = PureDsp, 2 = Required
     pub vocal_clarity_pct: u8,
@@ -60,6 +60,18 @@ impl Default for AudiophileControlSettings {
 }
 
 impl AudiophileControlSettings {
+    /// Apply the same live output policy on startup and after every switch change.
+    pub fn set_live_amp(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        self.bypass_ab = false;
+        self.loudness_match_ab = false;
+        self.raw_apo_bypass = false;
+        self.declip_enabled = true;
+        self.artifact_clean_enabled = true;
+        self.oversample_2x = false;
+        self.boost_mode = volume_boss_dsp::BOOST_OUTPUT_MODE_RAW as u8;
+    }
+
     pub fn pack(self) -> u32 {
         let mut bits = 0_u32;
         if self.enabled {
@@ -462,6 +474,20 @@ mod tests {
             bwe_pct: 85,
         };
         assert_eq!(AudiophileControlSettings::unpack(cfg.pack()), cfg);
+    }
+
+    #[test]
+    fn live_amp_switch_discards_stale_output_modes_and_keeps_raw_gain() {
+        let mut cfg = AudiophileControlSettings::default();
+        for (mode, enabled) in [(1, true), (2, false), (0, true)] {
+            cfg.boost_mode = mode;
+            cfg.loudness_match_ab = true;
+            cfg.set_live_amp(enabled);
+            let packed = cfg.pack();
+            assert_eq!(packed >> AUDIOPHILE_BOOST_MODE_SHIFT, volume_boss_dsp::BOOST_OUTPUT_MODE_RAW);
+            assert_eq!(AudiophileControlSettings::unpack(packed).enabled, enabled);
+            assert_eq!(packed & AUDIOPHILE_FLAG_LOUDNESS_MATCH_AB, 0);
+        }
     }
 
     #[test]

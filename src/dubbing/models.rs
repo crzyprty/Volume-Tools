@@ -7,6 +7,9 @@ use std::time::{Duration, SystemTime};
 
 use ring::digest::{Context, SHA256};
 
+#[path = "phonemizer.rs"]
+pub(super) mod phonemizer;
+
 struct Model {
     name: &'static str,
     url: &'static str,
@@ -497,6 +500,7 @@ fn sync_pack(name: &str, files: &[Model]) -> Result<(), String> {
 fn sync_voice(voice: Voice) -> Result<(), String> {
     if let Some(pack) = voice.archive() {
         pack.install()?;
+        phonemizer::install(&pack.base()?)?;
     } else if voice.v2() {
         sync_pack("supertonic-2", SUPER2)?;
     } else if voice != Voice::Windows {
@@ -897,6 +901,24 @@ fn ensure_cached(
     Ok(path)
 }
 
+fn file_sha256(file: &mut File) -> io::Result<String> {
+    let mut hash = Context::new(&SHA256);
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        let count = file.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        hash.update(&buffer[..count]);
+    }
+    Ok(hash
+        .finish()
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
 impl Model {
     fn matches(&self, path: &Path) -> bool {
         self.verify(path).unwrap_or(false)
@@ -923,22 +945,7 @@ impl Model {
             return Ok(true);
         }
 
-        let mut hash = Context::new(&SHA256);
-        let mut buffer = [0; 64 * 1024];
-        loop {
-            let count = file.read(&mut buffer)?;
-            if count == 0 {
-                break;
-            }
-            hash.update(&buffer[..count]);
-        }
-        let digest = hash.finish();
-        let actual: String = digest
-            .as_ref()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let matches = actual == self.sha256;
+        let matches = file_sha256(&mut file)? == self.sha256;
         if matches
             && modified.is_some()
             && let Ok(mut guard) = cache.lock()
@@ -1150,8 +1157,8 @@ mod tests {
         }
         sync_pack(VOICE_DIR, &SUPER).unwrap();
         sync_pack(QDIR, &QWEN).unwrap();
-        for pack in Voice::PICKS.into_iter().filter_map(Voice::archive) {
-            pack.install().unwrap();
+        for voice in Voice::PICKS.into_iter().filter(|v| v.archive().is_some()) {
+            sync_voice(voice).unwrap();
         }
         assert!(failures.is_empty(), "{failures:?}");
     }

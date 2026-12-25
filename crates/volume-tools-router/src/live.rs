@@ -39,9 +39,9 @@ pub fn native_latency() -> bool { NATIVE_LATENCY.load(Ordering::Relaxed) }
 pub fn set_native_latency(enabled:bool) { NATIVE_LATENCY.store(enabled, Ordering::Relaxed); }
 pub(super) fn buffer_hns(native: bool) -> i64 { if native { 200_000 } else { 800_000 } }
 
-// Reconnect with the user's requested gain and the default raw linear mode.
-fn studio_params(requested:u32)->u32 {
-    (requested & 0x3fff_ffff) | (volume_boss_dsp::BOOST_OUTPUT_MODE_RAW << 30)
+// Strip legacy limiter and overdrive bits, including after a reconnect.
+fn studio_params(requested: u32) -> u32 {
+    requested & 0x3fff_ffff
 }
 
 /// Preserve both explicit 6-band EQ and 3D enable flags on the live route.
@@ -1482,7 +1482,7 @@ fn remap_output(src: &[f32], input: usize, dst: &mut Vec<f32>, output: usize) {
 }
 
 // PCM elevation is derived from the speaker bed. It never moves FC or LFE.
-// Equal-power split means no gain on an individual output after the limiter.
+// The equal-power split applies a coefficient of at most one to each output.
 fn remap_heights(src: &[f32], input: usize, dst: &mut Vec<f32>, mask: u32, height: u8) {
     let bed = if mask == HEIGHT_714 { 8 } else { 6 };
     let channels = mask.count_ones() as usize;
@@ -1579,12 +1579,9 @@ fn process_capture_bytes(
     dsp.set_stage_params(control.stage_params());
     dsp.set_stage_bands(control.stage_bands());
     dsp.set_stage_band_elevs(control.stage_band_elevs());
-    dsp.set_mask_percent(control.mask_percent());
+    dsp.set_dubbing_percent(control.mask_percent());
     dsp.set_hrtf_profile(control.hrtf_profile());
     dsp.set_audiophile_params(studio_params(control.audiophile_params()));
-    // Keep the extended-range flag for the control ABI. RAW live output applies the requested
-    // gain directly and does not place it behind linked peak protection.
-    dsp.set_extended_boost(true);
 
     let personal = if packed_eq & volume_boss_dsp::SOUND_3D_FLAG_ENABLED != 0 {
         listening
@@ -1956,7 +1953,7 @@ fn run_live_route_until_switch(
     dsp.set_stage_params(control.stage_params());
     dsp.set_stage_bands(control.stage_bands());
     dsp.set_stage_band_elevs(control.stage_band_elevs());
-    dsp.set_mask_percent(control.mask_percent());
+    dsp.set_dubbing_percent(control.mask_percent());
     dsp.set_hrtf_profile(control.hrtf_profile());
     dsp.set_audiophile_params(studio_params(control.audiophile_params()));
     let mut capture_queue = VecDeque::with_capacity(sample_rate as usize * capture_bytes_per_frame);
@@ -2604,6 +2601,33 @@ mod endpoint_tests {
                 volume_boss_dsp::BOOST_OUTPUT_MODE_RAW << 30 | 0x101
             );
         }
+    }
+
+    #[test]
+    fn raw_route_only_dips_the_bed_on_dubbing_commands() {
+        let mut dsp = super::RouterDsp::new(48_000., 400, false);
+        dsp.set_live_route_mode(true);
+        dsp.set_audiophile_params(super::studio_params(1 << 30));
+        // Opposite polarities avoid the separate center speech filter.
+        let mut pcm = [0.; 960];
+        for (percent, packets, db) in [(0, 2, 0.), (100, 20, -12.), (50, 100, -6.), (0, 100, 0.)] {
+            for _ in 0..packets {
+                dsp.set_dubbing_percent(percent);
+                for frame in pcm.chunks_exact_mut(2) {
+                    frame.copy_from_slice(&[0.05, -0.05]);
+                }
+                dsp.process_interleaved(&mut pcm, 2);
+                assert!(pcm.chunks_exact(2).all(|f| f[0] == -f[1]));
+            }
+            let measured = 20. * (pcm[958] / 0.2).log10();
+            assert!((measured - db).abs() < 0.001, "{percent}: {measured}");
+            assert_eq!(dsp.reduction_db(), 0.);
+        }
+        dsp.clear_pending_output();
+        dsp.set_dubbing_percent(0);
+        pcm.fill(0.05);
+        dsp.process_interleaved(&mut pcm, 2);
+        assert!(pcm[0] > 0. && pcm[0] < 0.001 && pcm[958] > pcm[0]);
     }
 
     #[test]

@@ -86,7 +86,7 @@ pub const EASTER_EGG_MAX_VOLUME_PERCENT: u16 = MAX_VOLUME_PERCENT;
 const DEFAULT_VOLUME_PERCENT: u16 = 100;
 const INITIAL_PREVIEW_VOLUME_PERCENT: u16 = DEFAULT_VOLUME_PERCENT;
 #[cfg(windows)]
-const VOLUME_PERCENT_VALUE: &str = "ProtectedGainVolumePercent";
+const VOLUME_PERCENT_VALUE: &str = "LinearGainVolumePercent";
 #[allow(dead_code)]
 const FAQ_HTML: &str = include_str!("../assets/faq.html");
 
@@ -109,36 +109,31 @@ fn load_audiophile_settings(enabled: bool) -> engine_control::AudiophileControlS
             .unwrap_or(default)
             .min(100) as u8
     };
-    engine_control::AudiophileControlSettings {
-        enabled,
-        // Default to direct linear gain. The user asked for loudness control without a
-        // level-dependent limiter. The optional protected mode remains an explicit engine API.
-        boost_mode: 0,
+    let mut settings = engine_control::AudiophileControlSettings {
         neural_mode: 0,
         vocal_clarity_pct: amount("StudioVoice", 28),
         transient_pct: amount("StudioDetail", 22),
         bwe_pct: amount("StudioAir", 20),
         ..Default::default()
-    }
+    };
+    settings.set_live_amp(enabled);
+    settings
 }
-#[cfg(windows)]
-fn migrate_legacy_volume(value:u32)->u32 {
-    if value <= 100 { value } else {100 + (value.min(1000)-100)/2}
-}
+
 #[cfg(windows)]
 fn load_saved_volume(default: u16) -> u16 {
-    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
-        .open_subkey(r"Software\Volume Tools")
-        .and_then(|settings| {
-            settings.get_value::<u32, _>(VOLUME_PERCENT_VALUE).or_else(|_| {
-                // Keep the previously saved gain when migrating the 50 dB curve.
-                settings.get_value::<u32, _>("FixedGainVolumePercent")
-                    .map(migrate_legacy_volume)
-                    .or_else(|_|settings.get_value::<u32, _>("VolumePercent").map(|v| v.min(100)))
-            })
-        })
-        .map(|value| value.min(u32::from(EASTER_EGG_MAX_VOLUME_PERCENT)) as u16)
-        .unwrap_or(default)
+    if let Some(value) = setting_values::read(VOLUME_PERCENT_VALUE) {
+        return value.min(u32::from(MAX_VOLUME_PERCENT)) as u16;
+    }
+    // Old presets may have relied on peak protection. Only restore a boost
+    // after it has been explicitly selected on the linear path.
+    let legacy = ["ProtectedGainVolumePercent", "FixedGainVolumePercent", "VolumePercent"]
+        .into_iter()
+        .find_map(setting_values::read);
+    let Some(value) = legacy else { return default };
+    let migrated = value.min(100);
+    setting_values::write(VOLUME_PERCENT_VALUE, migrated);
+    migrated as u16
 }
 
 #[cfg(all(windows, not(test)))]
@@ -264,6 +259,22 @@ struct AmpSettingsOutcome {
 }
 
 #[cfg(windows)]
+const AMP_TOOLTIP: &str = "Repair clipped stereo input and apply a fixed tone curve. Gain stays linear with Amp on or off.";
+
+#[cfg(windows)]
+fn amp_meter_text(volume: u16, peak: f32, true_peak: f32) -> String {
+    let highest = peak.max(true_peak);
+    if let Some(recommended) = suggested_volume(volume, highest) {
+        let (level, unit) = if peak > 1.0 { (peak, "dBFS") } else { (true_peak, "dBTP") };
+        format!("OVER {:+.1} {unit} · try {recommended}%", 20.0 * level.log10())
+    } else if peak <= 0.000_001 {
+        "Silence".to_owned()
+    } else {
+        format!("Peak {:+.1} dBFS", 20.0 * peak.log10())
+    }
+}
+
+#[cfg(windows)]
 fn render_amp_settings_body(
     ui: &mut egui::Ui,
     telemetry: engine_control::DirectDriveTelemetry,
@@ -302,30 +313,18 @@ fn render_amp_settings_body(
             if l.hardware { "Hardware" } else { "Windows" }, l.current, l.max),
         None => "Unavailable".to_owned(),
     };
-    let peak_text = if !connected {
-        "Waiting for audio".to_owned()
-    } else if telemetry.peak <= 0.000_001 {
-        "Silence".to_owned()
+    let overloaded = connected && telemetry.peak.max(telemetry.meter.true_peak) > 1.0;
+    let peak_text = if connected {
+        amp_meter_text(volume_percent, telemetry.peak, telemetry.meter.true_peak)
     } else {
-        let peak_db = 20.0 * telemetry.peak.log10();
-        if let Some(recommended) = suggested_volume(volume_percent, telemetry.peak) {
-            format!("OVER {peak_db:+.1} dBFS · try {recommended}%")
-        } else {
-            if telemetry.meter.true_peak > 1.0 {
-                format!("Inter-sample {:+.1} dBTP", 20.0 * telemetry.meter.true_peak.log10())
-            } else if telemetry.meter.reduction_db >= 0.1 {
-                format!("Peak {peak_db:+.1} dBFS · Limit −{:.1} dB", telemetry.meter.reduction_db)
-            } else {
-                format!("Peak {peak_db:+.1} dBFS")
-            }
-        }
+        "Waiting for audio".to_owned()
     };
     let current = if connected {
         telemetry.boost_hundredths
     } else {
         display_boost_percent(volume_percent)
     };
-    let shown_gain = volume_tools_router::requested_gain(current, true);
+    let shown_gain = volume_tools_router::requested_gain(current, false);
     let gain_text = if shown_gain <= 0.0 {
         "Muted".to_owned()
     } else {
@@ -334,7 +333,7 @@ fn render_amp_settings_body(
     };
     let mode = if *amp_enabled { "Restoration" } else { "Direct" };
     let state = if connected { "" } else { "Pending · " };
-    let signal_text = format!("{state}{mode} · Peak protection");
+    let signal_text = format!("{state}{mode} · Linear gain");
 
     ui.spacing_mut().item_spacing.y = 0.5;
     ui.spacing_mut().interact_size.y = 14.0;
@@ -342,9 +341,7 @@ fn render_amp_settings_body(
         ui.label(RichText::new("Amp").size(12.0).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            let sw = feature_switch(ui, "Enable", *amp_enabled).on_hover_text(
-            "Enables restoration and three-band dynamics. Output peak protection stays active with Amp on or off.",
-            );
+            let sw = feature_switch(ui, "Enable", *amp_enabled).on_hover_text(AMP_TOOLTIP);
             if sw.clicked() || sw.changed() {
                 *amp_enabled = !*amp_enabled;
                 amp_toggled = true;
@@ -391,7 +388,7 @@ fn render_amp_settings_body(
                     .size(11.0)
                     .strong()
                     .color(GOLD_BRIGHT),
-            ).on_hover_text("Direct digital gain target. 1000% is a very high software level and can clip loud recordings.");
+            ).on_hover_text("Direct digital gain. 1000% applies 316.23× (+50 dB) without a limiter. Loud recordings can clip.");
             ui.end_row();
 
             ui.label(RichText::new("Signal").size(10.5).color(MUTED));
@@ -415,11 +412,7 @@ fn render_amp_settings_body(
             let meter_label = ui.label(
                 RichText::new(peak_text)
                     .size(10.5)
-                    .color(if telemetry.meter.true_peak > 1.0 || telemetry.peak > 1.0 {
-                        WARNING
-                    } else {
-                        Color32::WHITE
-                    }),
+                    .color(if overloaded { WARNING } else { Color32::WHITE }),
             );
             let r = telemetry.meter;
             if r.samples > 0 {
@@ -429,7 +422,7 @@ fn render_amp_settings_body(
                     ui.label(format!("Input {}   Mix / EQ {}   Amp {} dBFS", db(r.input), db(r.mix), db(r.tone)));
                     ui.label(format!("Output {} dBFS   True peak ≈ {} dBTP", db(r.output), db(r.true_peak)));
                     let rms = (r.energy / r.samples as f64).sqrt() as f32;
-                    ui.label(format!("RMS {} dBFS   Max gain reduction {:.1} dB", db(rms), r.reduction_db));
+                    ui.label(format!("RMS {} dBFS", db(rms)));
                     ui.label(format!("Over range   {} / {} ({:.2}%)", r.over, r.samples, 100.0 * r.over as f64 / r.samples as f64));
                     ui.label(format!("Queue {:.1} ms   Capture gaps on route {}", r.queue_ms, r.gaps));
                 });
@@ -2059,7 +2052,7 @@ impl VolumeToolsApp {
         #[cfg(not(windows))]
         let initial_volume = INITIAL_PREVIEW_VOLUME_PERCENT;
         #[cfg(windows)]
-        let amp_enabled = load_app_switch(AMP_ENABLED_VALUE, true);
+        let amp_enabled = load_app_switch(AMP_ENABLED_VALUE, false);
         #[cfg(windows)]
         let shared_volume = Arc::new(hotkeys::SharedVolumeState::new(
             has_adopted_device,
@@ -2630,14 +2623,7 @@ impl VolumeToolsApp {
 
     #[cfg(windows)]
     fn apply_audiophile_settings(&mut self) {
-        self.audiophile_settings.enabled = self.amp_enabled;
-        self.audiophile_settings.bypass_ab = false;
-        self.audiophile_settings.loudness_match_ab = false;
-        self.audiophile_settings.raw_apo_bypass = false;
-        self.audiophile_settings.declip_enabled = true;
-        self.audiophile_settings.artifact_clean_enabled = true;
-        self.audiophile_settings.oversample_2x = false;
-        self.audiophile_settings.boost_mode = 1;
+        self.audiophile_settings.set_live_amp(self.amp_enabled);
         let _ = save_app_switch("AudiophileEnabled", self.audiophile_settings.enabled);
         let _ = save_app_switch(
             "AudiophileLoudnessMatch",
@@ -3707,8 +3693,7 @@ impl VolumeToolsApp {
                 }
             });
             columns[2].vertical_centered(|ui| {
-                let sw = feature_switch(ui, "Amp", self.amp_enabled)
-                    .on_hover_text("Restore vocals, transients and upper frequencies with three-band dynamics");
+                let sw = feature_switch(ui, "Amp", self.amp_enabled).on_hover_text(AMP_TOOLTIP);
                 if sw.clicked() || sw.changed() {
                     self.set_amp_enabled(!self.amp_enabled);
                 }
@@ -6096,7 +6081,7 @@ fn show_vertical_slider(
     } else if kind == VerticalSliderKind::Speed {
         response.on_hover_text("Speed: Auto or 0.75x–2.00x");
     } else if kind == VerticalSliderKind::Percent200 {
-        response.on_hover_text("Volume: Auto or 25%–1000% linear boost");
+        response.on_hover_text("Volume: Auto or 25%–200%");
     } else {
         response.on_hover_text("Intensity: 1%–100%");
     }
@@ -8413,7 +8398,7 @@ fn dsp_boost_percent_with_cap(
     if display <= 100 {
         return display;
     }
-    // Requested gain in hundredths of unity, before output protection.
+    // Requested digital gain in hundredths of unity.
     let mapped = display_boost_percent(display).min(volume_boss_dsp::MAX_BOOST_PERCENT);
     match max_cap {
         Some(cap) if amp_enabled && cap > 100 => mapped.min(cap),
@@ -9112,9 +9097,36 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn saved_boost_does_not_jump_when_upgrading() {
-        for (old,new) in [(0,0),(75,75),(100,100),(200,150),(1000,550)] {
-            assert_eq!(super::migrate_legacy_volume(old),new);
+        // Each test thread gets an empty in-memory preference store.
+        for key in ["ProtectedGainVolumePercent", "FixedGainVolumePercent", "VolumePercent"] {
+            for (old, expected) in [(0, 0), (75, 75), (100, 100), (101, 100), (1000, 100)] {
+                std::thread::spawn(move || {
+                    assert_eq!(load_saved_volume(32), 32);
+                    setting_values::write(key, old);
+                    assert_eq!(load_saved_volume(32), expected);
+                    assert_eq!(setting_values::read(VOLUME_PERCENT_VALUE), Some(u32::from(expected)));
+                    setting_values::write(key, 14);
+                    assert_eq!(load_saved_volume(32), expected);
+                    for explicit in [0, 65, 425, 1000] {
+                        save_volume_setting(explicit).unwrap();
+                        assert_eq!(load_saved_volume(32), explicit);
+                    }
+                })
+                .join()
+                .unwrap();
+            }
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn amp_meter_reports_overloads_and_suggests_a_lower_setting() {
+        assert_eq!(amp_meter_text(400, 0., 0.), "Silence");
+        assert_eq!(amp_meter_text(400, 0.5, 0.6), "Peak -6.0 dBFS");
+        let advice = suggested_volume(400, 2.).unwrap();
+        assert!(advice < 400);
+        assert_eq!(amp_meter_text(400, 1.5, 2.), format!("OVER +3.5 dBFS · try {advice}%"));
+        assert_eq!(amp_meter_text(400, 0.9, 2.), format!("OVER +6.0 dBTP · try {advice}%"));
     }
 
     #[test]
@@ -9665,9 +9677,12 @@ mod tests {
             "Power Gain text must be removed"
         );
 
-        assert!(texts.iter().any(|(t, _, _)| t == "Pending · Restoration · Peak protection"));
-        assert!(texts.iter().any(|(t, _, _)| t.contains("100000.00") && t.contains("+100.0 dB digital")));
+        assert!(texts.iter().any(|(t, _, _)| t == "Pending · Restoration · Linear gain"));
         let bypass_texts = collect_texts(&bypass_output.shapes);
+        for labels in [&texts, &bypass_texts] {
+            assert!(labels.iter().any(|(t, _, _)| t.contains("316.23×") && t.contains("+50.0 dB digital")));
+            assert!(!labels.iter().any(|(t, _, _)| t.contains("Peak protection") || t.contains("Limit −")));
+        }
         for removed in ["Restore", "Testing", "A/B", "R128", "2×"] {
             assert!(
                 !bypass_texts.iter().any(|(t, _, _)| t.contains(removed)),
@@ -9682,12 +9697,7 @@ mod tests {
             !bypass_texts.iter().any(|(t, _, _)| t == "Speaker"),
             "Speaker calibration row must be removed"
         );
-        assert!(
-            bypass_texts
-                .iter()
-                .any(|(t, _, _)| t.contains("Direct") && t.contains("Peak protection")),
-            "Direct mode must identify peak protection"
-        );
+        assert!(bypass_texts.iter().any(|(t, _, _)| t == "Pending · Direct · Linear gain"));
     }
 
     #[test]

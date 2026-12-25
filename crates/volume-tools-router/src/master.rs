@@ -1,5 +1,5 @@
-//! Optional linked output dynamics. Raw boost mode bypasses this stage so the volume control
-//! remains a direct linear gain without a limiter or level-dependent envelope.
+//! Slider and dubbing control ramps, plus optional linked output dynamics.
+//! Raw playback uses only the control ramps, independent of the signal.
 use audiophile_engine::dsp::Biquad;
 use std::f64::consts::{FRAC_1_SQRT_2 as Q, TAU};
 const N: usize = 8;
@@ -14,6 +14,11 @@ pub(crate) struct Gain {
     pub current: f64,
     pub target: f64,
     pub extended_from: Option<f64>,
+}
+
+pub(crate) fn duck_target(amount: f32) -> f64 {
+    // Auto/100 lowers the original bed by 12 dB while TTS plays separately.
+    10f64.powf(-0.6 * f64::from(amount.clamp(0., 1.)))
 }
 
 #[derive(Clone, Copy)]
@@ -105,6 +110,9 @@ pub(crate) struct Master {
     previous_peak: f64,
     window_left: usize,
     transient_decay: f64,
+    rise: f64,
+    fall: f64,
+    duck_attack: f64,
     duck: f64,
     channels: usize,
     pub reduction: f32,
@@ -136,6 +144,9 @@ impl Master {
             previous_peak: 0.,
             window_left: 0,
             transient_decay: (-1. / (rate * 0.0035)).exp(),
+            rise: 10f64.powf(40. / rate),
+            fall: 10f64.powf(-100. / rate),
+            duck_attack: 1. - (-1. / (rate * 0.012)).exp(),
             duck: 1.,
             channels: 0,
             reduction: 0.,
@@ -143,6 +154,30 @@ impl Master {
     }
     pub(crate) fn latency_frames(&self) -> usize {
         self.lag.len()
+    }
+
+    // Advance once per frame, including across packet boundaries. The offset
+    // lets a silent stream ramp up from zero and mute reach zero exactly.
+    #[inline]
+    pub(crate) fn manual_gain(&self, current: f64, target: f64) -> f64 {
+        if current < target {
+            target.min((current + 1.) * self.rise - 1.)
+        } else if current > target {
+            target.max((current + 1.) * self.fall - 1.)
+        } else {
+            target
+        }
+    }
+
+    #[inline]
+    pub(crate) fn next_duck(&mut self, target: f64) -> f64 {
+        let delta = target - self.duck;
+        if delta.abs() < 1e-8 {
+            self.duck = target;
+        } else {
+            self.duck += delta * if delta < 0. { self.duck_attack } else { self.release };
+        }
+        self.duck
     }
 
     pub fn reset(&mut self) {
@@ -251,15 +286,11 @@ impl Master {
             self.channels = channels;
         }
         // Apply the dub dip after dynamics so normalization cannot undo it.
-        // At the Auto/100 setting music is lowered 12 dB while TTS plays separately.
-        let duck_target = 10f64.powf(-0.6 * f64::from(mask.clamp(0., 1.)));
-        let duck_attack = 1. - (-1. / (self.rate * 0.012)).exp();
+        let duck_target = duck_target(mask);
         let mut peak = 0f32;
         let mut minimum = 1f64;
         let step = (gain.target - gain.current) / (data.len() / channels) as f64;
-        let rise = 10f64.powf(40. / self.rate);
         let extend = 10f64.powf(2.5 / self.rate);
-        let fall = 10f64.powf(-100. / self.rate);
         let fade = 1. / (self.rate * 0.015);
         // Recover faster between accents as the slider rises. Keep a longer
         // release at ordinary levels to preserve dynamics and avoid pumping.
@@ -270,9 +301,9 @@ impl Master {
             if let Some(base) = gain.extended_from {
                 let g = gain.current;
                 gain.current = if g > gain.target {
-                    gain.target.max((g + 1.) * fall - 1.)
+                    self.manual_gain(g, gain.target)
                 } else if g < base {
-                    base.min((g + 1.) * rise - 1.)
+                    self.manual_gain(g, base)
                 } else {
                     gain.target.min(g * extend)
                 };
@@ -329,12 +360,7 @@ impl Master {
             }
             // Let the linked lookahead stage handle transients. Reshaping
             // individual samples here added harmonics before the detector.
-            self.duck += (duck_target - self.duck)
-                * if duck_target < self.duck {
-                    duck_attack
-                } else {
-                    self.release
-                };
+            self.next_duck(duck_target);
             minimum = minimum.min(self.protect(&x[..channels], frame, gain.current, decay));
             for s in frame {
                 peak = peak.max(s.abs());

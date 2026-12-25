@@ -253,7 +253,7 @@
             <h3 class="card-title">2.1 Speech Recognition &amp; Voice Activity Detection (Local on Device)</h3>
             <div class="card-body">
                 <p>Audio captured for Live Dubbing (using Windows Process Loopback or your configured playback route) is processed locally by <strong>Silero VAD</strong> and <strong>Qwen3-ASR or Whisper.cpp</strong> directly on your CPU or compatible GPU. Volume Tools does not upload your live system audio stream to any developer server for transcription.</p>
-                <p>Update checks the listed models and any older selection still in use, even when Dubbing is off. The standard set downloads about 6.8 GB from Hugging Face and GitHub. Unpacking, legacy models and speech recognition fallbacks may require more space. Turn Update off to pause downloads.</p>
+                <p>Update checks the listed models and any older selection still in use, even when Dubbing is off. The standard set downloads about 6.8 GB from Hugging Face and GitHub. Piper voices also download a verified 62 MB command-line tool from GitHub during model setup. It converts text to speech sounds locally. After upgrading, save your Piper selection once to prepare it. Unpacking, legacy models and speech recognition fallbacks may require more space. Turn Update off to pause downloads.</p>
             </div>
         </section>
 
@@ -306,7 +306,7 @@
             <h3 class="card-title">4.1 Listening safely</h3>
             <div class="card-body">
                 <p>Start with low device volume and boost off. Pause playback before connecting headphones or changing outputs. Check the new level before resuming.</p>
-                <p>If you hear distortion or discomfort, stop playback and lower the level. Digital peak protection cannot determine the sound pressure at your ears or the power your speakers can handle.</p>
+                <p>If you hear distortion or discomfort, stop playback and lower the level. The meter measures the digital signal. It cannot measure sound pressure at your ears.</p>
             </div>
         </section>
 
@@ -390,8 +390,8 @@
                 <ul>
                     <li><strong>Volume switch</strong> &mdash; Turning Volume off removes the extra gain on the virtual output. The physical output keeps its current Windows volume and mute state.</li>
                     <li><strong>Volume Card &amp; Direct Input:</strong> Drag the horizontal slider from <code>0%</code> to <code>1000%</code>, click quick preset pills (<code>100%</code>, <code>200%</code>, <code>400%</code>, <code>600%</code>, <code>800%</code>, <code>1000%</code>), or click the large gold numeric readout to type an exact percentage (press <code>Enter</code> to apply or <code>Esc</code> to revert).</li>
-                    <li><strong>Amp controls restoration.</strong> At 1000%, the digital gain target is a very high linear software level. The target does not predict the loudness at your ears because speaker and headphone sensitivity require calibration.</li>
-                    <li><strong>BOOST INACTIVE</strong> &mdash; The large number is a request. The card shows the Windows level separately when the router is unavailable. The default route does not apply a level-dependent limiter, so keep the physical output low while testing.</li>
+                    <li><strong>Amp controls restoration.</strong> Leave Amp off for direct gain. At 1000%, the digital gain is 316.23× (about +50 dB). The live output has no limiter. Loud signals can clip and sound harsh. If the meter shows OVER, reduce the slider manually. Upgrading resets older requests above 100% to 100% once.</li>
+                    <li><strong>BOOST INACTIVE</strong> &mdash; The large number is a request. The card shows the Windows level separately when the router is unavailable. Keep the physical output low while testing.</li>
                     <li><strong>Hardware volume keys</strong> &mdash; With Engine and Volume enabled, the keys adjust the physical Windows output up to 100%. The virtual output also supports 25-point steps above 100%.</li>
                 </ul>
             </div>

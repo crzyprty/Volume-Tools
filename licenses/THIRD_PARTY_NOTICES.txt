@@ -39,14 +39,19 @@ Supertonic 2 is available from https://huggingface.co/Supertone/supertonic-2
 under OpenRAIL-M. Its license is downloaded with the model files.
 
 Local speech runtime
-The Windows x64 application includes sherpa-onnx 1.13.8 (Apache-2.0).
+The Windows x64 application includes sherpa-onnx 2.0.4 (Apache-2.0).
 Source, native builds and component references
-https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8
-https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.13.8
-https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8/cmake
-See Sherpa-ONNX.txt for the Apache license. This build includes eSpeak NG
-phonemization support. See https://github.com/espeak-ng/espeak-ng and
-https://github.com/rhasspy/piper-phonemize for component sources.
+https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.4
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4
+https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.4/cmake
+See Sherpa-ONNX.txt for the Apache license. Phonemization runs outside
+the installer and the application process. Piper voices use the separately
+downloaded Piper Phonemize Windows CLI (2023.11.14-4), which uses eSpeak NG
+and its own ONNX Runtime. Source code, releases and license terms
+https://github.com/rhasspy/piper-phonemize/releases/tag/2023.11.14-4
+https://github.com/rhasspy/piper-phonemize
+https://github.com/espeak-ng/espeak-ng
+https://github.com/microsoft/onnxruntime
 Downloaded voices and recognition models have individual terms.
 The application retains their packaged documentation in the model cache.
 https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models

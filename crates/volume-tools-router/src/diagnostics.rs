@@ -98,6 +98,70 @@ impl Trial {
     }
 }
 
+/// Run the Windows packet path without opening a capture or playback device.
+pub fn raw_output_check() -> Result<String, String> {
+    // Match the benchmark's stack budget. Debug DSP construction exceeds
+    // the default Windows executable stack even without an audio device.
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(check_raw_packets)
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "RAW output check stopped".to_owned())?
+}
+
+fn check_raw_packets() -> Result<String, String> {
+    use std::sync::atomic::Ordering;
+
+    let mut trial = Trial::new(0)?;
+    let control = trial.control.control();
+    control.boost_percent.store(31_623, Ordering::Relaxed);
+    // A previous app may have left protection selected in shared memory.
+    control.audiophile_params.store(1 << 30, Ordering::Relaxed);
+    trial.settings = trial.control.settings();
+
+    let quiet = [0.001, -0.0005];
+    let input = [quiet[0], quiet[1], 0.004, -0.01];
+    let output = trial.block(&input)?;
+    let gain = output[0] / quiet[0];
+    if output
+        .iter()
+        .zip(input)
+        .any(|(&y, x)| (y - x * 316.23).abs() > 1e-6)
+    {
+        return Err(format!("Incorrect RAW stereo gain: {output:?}"));
+    }
+    // A peak in one packet must not reduce the next packet's quiet samples.
+    let expected = quiet.map(|x| x * 316.23);
+    if trial.block(&quiet)? != expected {
+        return Err("RAW gain changed after a peak".into());
+    }
+    let mut surround = [0.; 8];
+    surround[..2].copy_from_slice(&quiet);
+    let downmix = trial.routed_block(
+        &surround,
+        8,
+        2,
+        crate::CHANNEL_MASK_STEREO,
+        crate::Listening::default(),
+    )?;
+    if downmix != expected {
+        return Err("Incorrect RAW gain for stereo in a 7.1 stream".into());
+    }
+    let over = trial
+        .control
+        .control()
+        .clipped_samples
+        .load(Ordering::Relaxed);
+    if over != 2 || trial.dsp.output_latency_frames() != 0 || trial.dsp.reduction_db() != 0. {
+        return Err(format!("Incorrect RAW output state, over={over}"));
+    }
+    Ok(format!(
+        "RAW output OK (in memory): {gain:.2}x ({:+.2} dB), intentional over-range samples={over}, post-peak gain unchanged",
+        20. * gain.log10()
+    ))
+}
+
 fn compare(pcm: &[f32]) -> Result<String, String> {
     // Keep only one large DSP instance alive, including on 1 MiB Windows stacks.
     let mut reference_pcm = Vec::with_capacity(pcm.len());
@@ -251,7 +315,12 @@ fn no_positive_result_for_silence() {
 }
 
 #[test]
-fn protected_amp_toggle_preserves_continuity_on_a_sustained_tone() {
+fn raw_output_self_test_uses_the_live_packet_path() {
+    raw_output_check().unwrap();
+}
+
+#[test]
+fn raw_amp_toggle_preserves_continuity_on_a_sustained_tone() {
     let mut trial = Trial::new(3).unwrap();
     assert_eq!(trial.settings.0, 100);
     let mut previous = 0.;

@@ -14,7 +14,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: windows-${{ github.ref }}
+  # Keep manual releases serialized without queuing them behind push-only QA.
+  group: windows-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   qa:
@@ -52,7 +53,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $version = (Get-Content Cargo.toml | Select-String '^version = "([0-9]+\.[0-9]+\.[0-9]+)"$' | Select-Object -First 1).Matches[0].Groups[1].Value
           if (!$version) { throw 'Missing package version' }
-          foreach ($file in '../dist/VolumeTools-Setup.exe','../dist/VolumeTools-Setup-Test.exe','target/release/volume-tools.exe') {
+          foreach ($file in '../dist/VolumeTools-Setup.exe','../dist/VolumeTools-Setup-Test.exe','target/release/volume-tools.exe','target/release/volume-tools-asr.exe') {
             if ((Get-Item $file).VersionInfo.FileVersionRaw.ToString() -ne "$version.0") { throw "Wrong version for $file" }
           }
           New-Item -ItemType Directory -Path dist -Force | Out-Null

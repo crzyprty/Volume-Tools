@@ -1,3 +1,21 @@
+# Volume Tools çalışma günlüğü
+
+Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
+
+## 25 Aralık 2026 · 1.3.14 RAW kazanç, dublaj ve kurulum
+
+**Kapsam** — Kullanıcı salt yüksek kazanç, onar farklı seçenek, ayrı onarım raporu, yerel kurulum ve herkese açık Latest yayını istedi. [Onarım raporu](onarim-raporu-1.3.14.md) davranışları ve sınırları özetliyor. Önceki günlükte paragraf sonuna kaymış belge başlığı da düzeltildi.
+
+**Ses** — `src/main.rs`, `src/engine_control.rs` ve `crates/volume-tools-router/src/{lib,master,live,diagnostics,main}.rs` değişti. Amp seçimi ve yeniden bağlantı eski limiter bitlerini geri getirmiyor. Amp kapalı varsayılanı yalnız yeni tercihler için geçerli. Eski yüksek ayar ilk geçişte %100'e alınır. %1000'de paneldeki hatalı +100 dB yerine ölçülen 316,23 kat ve +50 dB gösterilir. OVER yalnızca öneri verir. 1.3.13 raporundaki paket bağımsızlığı canlı RAW kazancında da bu sürümde tamamlandı. Duck, dublaj komutuyla çalışır.
+
+**Dublaj ve dağıtım** — `src/dubbing/{models,offline,phonemizer}.rs`, Cargo dosyaları, `scripts/build-setup.cmd`, lisans bildirimleri ve `docs/lisanslama.md` güncellendi. 1.13.8 yerine eSpeak NG içermeyen sherpa-onnx 2.0.4 kullanıldı. Windows x64 arşivi üst projenin özetiyle karşılaştırıldı. Piper aracı doğrudan kaynağından model eşitlemesiyle alınır. Program ve üç DLL her çalıştırmada özet kontrolünden geçer. Ana program ve ASR yardımcısı, kilit dosyaları, Windows kaynakları ve Inno betiği 1.3.14 oldu. Yardımcıdaki eksik PE sürümü için `crates/volume-tools-asr/build.rs` eklendi. Windows QA hem yardımcıyı hem ana dosyaları denetliyor. Otomatik test ve elle yayın ayrı kuyruklarda çalışır, elle yayınlar kendi aralarında sıralı kalır.
+
+**Komutlar ve hatalar** — `git fetch origin`, durum, geçmiş ve Actions denetimi sonrası `./.agents/qa.ps1 prepare`, `./scripts/prepare-ort.ps1`, `npm ci --ignore-scripts`, `cargo update -p sherpa-onnx --precise 2.0.4` çalıştı. İlk RAW komut satırı denemesinde Windows yığını yetmedi. Tanılama ayrı iş parçacığına alındı, dört tanılama testi ve öz sınama geçti. Siwis, fr-fr yerine pakette bulunan fr ile düzeldi. Cargo test süreci sistemdeki eski ORT 1.17'yi yükleyince durdu. `scripts/test-offline.ps1` doğrulanmış DLL'leri gerçek test programının yanına koyup Cargo ile çalıştırıyor. Geçici model kopyasında sekiz Piper dönüşümü, on ses, on konuşma tanıma ve on çeviri başarılı oldu. Test verisi ve indirilen programlar depoya eklenmedi.
+
+**Sonuç** — `./.agents/qa.ps1 rust` ile 490 geçti, 61 atlandı, hata yok. Ana uygulama 210, yönlendirici 99 test geçti. Ek `cargo test --locked --bin volume-tools` filtrelerinde window_fit 3, spatial_tests 2 ve route 4 başarılı. README, FAQ, gizlilik ve Playwright beklentileri eşitlendi. `./.agents/qa.ps1 web` Chrome 360, 1280 ve 1920 pikselde 6/6 geçti. `./.agents/qa.ps1 setup` iki kez başarılı. Bağlayıcının LIBCMT uyarısı ve kullanılmayan kod uyarıları var. DSP ve gerçek RAW paket yolu bellekte sınandı. İki kasıtlı taşma sonrası kazanç değişmedi. `--probe` Kod 52 bildirdi. Çalışan sanal aygıtta fiziksel dinleme, temiz kurulum ve sürücü değişikliği yapılmadı.
+
+**Yerel paketler ve sıradaki iş** — Uygulama, ASR ve iki kurulum 1.3.14.0 olarak doğrulandı. Yerel derleme SHA-256 değerleri imzasız ana paket için `7CAAE2325CAC4A6E2964AD02EB540FEF59621816088CFD222F07AB08896DC51D`, yerel test imzası geçerli paket için `AA723BE60BA75B3DDCD7BCE67B4384C95FD64F8A578ECF52C7D49EB35A62B82C`. Sırada main gönderimi, elle yayın, etiket ve genel kurulumun doğrulanması var.
+
 ## 25 Aralık 2026 · 1.3.13 doğrusal yüksek kazanç ve setup güncellemesi
 
 **Amaç** — Kullanıcının limiter olmadan yalnızca doğrusal ses yüksekliği istemi, 1000% seviyesinin gerçekten yüksek çalışması ve düzeltilen hataların ayrı bir Markdown raporunda verilmesi.
@@ -22,9 +40,7 @@
 
 `./.agents/qa.ps1 setup` başarılı. `target/release/volume-tools-router.exe --self-test` ve ek korumalı çıkış öz sınaması başarılı. `../dist/VolumeTools-Setup.exe` 1.3.12, imzasız, SHA-256 `9C21FA5A0D6B70F6E8F03DFC520DE6C09DFAAD31619D38C58FBC49448F494FBC`. `../dist/VolumeTools-Setup-Test.exe` 1.3.12, yerel test imzası geçerli, SHA-256 `AB978336C8C83485984C9D040E439B314E91746C253C434A558F354F22AB4E38`. `git diff --check` yalnız satır sonu uyarıları verdi, içerik hatası vermedi.
 
-**Sınırlar ve sıradaki iş** — Bu makinede Volume Tools sanal aygıtı Windows tarafından Kod 52 imza engeliyle devre dışı. Fiziksel hoparlörde gerçek dinleme, temiz makinede sürücü kurulumu ve cihazlar arası kör ses kıyası yapılmadı. Paketleme yerel test imzasıyla denetlendi, genel yayıncı imzası alınmadı. Yeni yayın veya Git push yapılmadı.# Volume Tools çalışma günlüğü
-
-Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
+**Sınırlar ve sıradaki iş** — Bu makinede Volume Tools sanal aygıtı Windows tarafından Kod 52 imza engeliyle devre dışı. Fiziksel hoparlörde gerçek dinleme, temiz makinede sürücü kurulumu ve cihazlar arası kör ses kıyası yapılmadı. Paketleme yerel test imzasıyla denetlendi, genel yayıncı imzası alınmadı. Yeni yayın veya Git push yapılmadı.
 
 ## 25 Aralık 2026 · Static ve Live için Wikimedia
 
