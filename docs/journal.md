@@ -2,6 +2,16 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 26 Aralık 2026 · Yerel proje temizliği ve Git eşitleme
+
+**Kapsam** — Kullanıcının isteğiyle çalışma klasörünün tamamı ölçüldü. Geçici derlemelerle birlikte yaklaşık 45,06 GB olan toplam dosya boyutu 390 MB'a indi. Yaklaşık 44,67 GB dosya kaldırıldı. Bu ölçüm klasör içeriğini esas alır. Sabit bağlantılar ve eşitleme nedeniyle fiziksel diskteki alan değişimi farklı olabilir.
+
+**İşlem** — `git fetch origin`, `git status -sb`, `git ls-files` ve `git rev-list --left-right --count HEAD...origin/main` ile kaynak ve uzak durum denetlendi. Eski Windows kopyası ve başlatıcının debug ve release çıktıları ile etkin deponun derleme önbelleği, hedef kontrolü ve `cargo clean --dry-run` sonrasında temizlendi. Etkin klasör için açık hedef parametresiyle yapılan denemede Cargo eksik CACHEDIR.TAG uyarısı verdi. `cargo metadata` ile kök ve olağan hedef dizini doğrulandı, dev ve release profilleri varsayılan hedefte temizlendi. Eski derleme yedeği, geçici model kopyaları, yinelenen indirmeler, eski kurulum denemeleri, test sonuçları, yeniden kurulabilir Node paketleri ve eski günlükler kaldırıldı.
+
+**Korunan dosyalar** — Eski sürücü derleme dizinlerinde betiğin açtığı ayrı Git klasörleri bulundu. Gizli klasörler ve toplu temizleme kısıtı nedeniyle yalnızca üretilen dosyalar seçildi. Son sürücü adayı, imzalama malzemeleri, yedekler ve kaynaklar korundu. Geçmiş Windows kopyasının ayrı Git geçmişine ve kaydedilmemiş çalışmalarına dokunulmadı. Uygulamanın kullanıcı model önbelleği korundu.
+
+**Doğrulama** — Ana kurulumun SHA-256 değeri GitHub Latest v1.3.14 ve SHA256SUMS.txt ile eşleşti. İki kurulumun sürümü 1.3.14.0 ve yerel test imzası geçerli. Uygulama kodu veya paket değişmedi. Derleme önbelleğini yeniden üretmemek için derleme ve testler tekrarlanmadı. Sonraki geliştirmede README'deki bağımlılık hazırlama komutlarıyla başlanabilir.
+
 ## 26 Aralık 2026 · 1.3.14 genel yayın doğrulaması
 
 **Yayın** — Kaynak ve günlük `bde19e9` ile main dalına gönderildi. `git fetch origin` ve ağaç karşılaştırması eşleşti. Kullanıcının yerel ve genel dağıtım onayıyla `release.yml` üzerinde publish seçildi. [Otomatik Windows QA](https://github.com/crzyprty/Volume-Tools/actions/runs/51847208516) ve [elle başlatılan QA ve yayın](https://github.com/crzyprty/Volume-Tools/actions/runs/51847209890) başarıyla tamamlandı. [v1.3.14](https://github.com/crzyprty/Volume-Tools/releases/tag/v1.3.14) etiketi `bde19e94b0af2ae65446e574c04ef073fc05b8a4` kaynak kaydına işaret ediyor. Sürüm notlarına Türkçe onarım raporu ve sürücü koşulları eklendi.
