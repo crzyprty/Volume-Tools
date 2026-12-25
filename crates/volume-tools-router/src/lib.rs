@@ -338,7 +338,9 @@ impl RouterDsp {
         }
         let mut audiophile = AudiophileEngine::new(audiophile_config)
             .unwrap_or_else(|_| AudiophileEngine::disabled(f64::from(sample_rate)));
-        // One linked master limiter follows restoration, spatial mixing and requested gain.
+        // The linked master stage is only used by the explicit protected mode. Raw mode keeps
+        // the requested gain linear so a high setting behaves as a volume control rather than a
+        // level-dependent limiter.
         audiophile.set_limiter_enabled(false);
         let post_gain = if audiophile.is_enabled() {
             requested_boost_percent as f32 / 100.0
@@ -645,6 +647,14 @@ impl RouterDsp {
         self.audiophile.latency_frames()
     }
 
+    pub(crate) fn output_latency_frames(&self) -> usize {
+        if self.boost_output_mode == BOOST_OUTPUT_MODE_RAW {
+            0
+        } else {
+            self.master.latency_frames()
+        }
+    }
+
     pub fn process_7_1_to_stereo(
         &mut self,
         in_samples: &mut [f32],
@@ -748,7 +758,9 @@ impl RouterDsp {
         if frames == 0 {
             return (0.0, 0);
         }
-        if self.protected() {
+        // Raw mode is intentionally a pure linear gain path. It bypasses the linked
+        // lookahead/envelope stage so there is no limiter or loudness pumping.
+        if self.protected() && self.boost_output_mode != BOOST_OUTPUT_MODE_RAW {
             let restore = self.audiophile.is_enabled() && self.last_audiophile_params & 3 == 1;
             let mut gain = master::Gain {
                 current: self.post_gain,
@@ -1229,6 +1241,19 @@ mod tests {
             report.peak
         );
         assert!(loud_1000.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
+    fn raw_live_boost_has_no_limiter_or_lookahead_delay() {
+        let mut dsp = RouterDsp::new(48_000.0, 1_000, false);
+        dsp.set_live_route_mode(true);
+        assert_eq!(dsp.output_latency_frames(), 0);
+        let mut samples = vec![0.14_f32; 64 * 2];
+        let report = dsp.process_interleaved(&mut samples, 2);
+        assert_eq!(report.status, 0);
+        assert!((report.peak - 1.4).abs() < 1e-5);
+        assert_eq!(report.clipped_samples, samples.len() as u32);
+        assert!(samples.iter().all(|sample| sample.is_finite()));
     }
 
     #[test]

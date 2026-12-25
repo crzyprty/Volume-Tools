@@ -18,9 +18,9 @@ System-wide boost, spatial processing and EQ need a functioning Volume Tools vir
 
 Live dubbing can capture other applications independently via Windows process loopback on supported systems. It excludes this process to avoid translating its own speech. Local mode stores selected models in `%LOCALAPPDATA%\Volume Tools\models`. Online translation sends recognized text to the chosen service. See [privacy information](assets/privacy.html).
 
-## Listening and dubbing in 1.3.12
+## Listening and dubbing in 1.3.13
 
-If the volume card shows **BOOST INACTIVE**, the requested gain above 100% is pending. The card reports the current Windows level and the reason. On a working route the Amp meter shows how much peak protection reduces gain. Turning Volume off leaves the physical output level and mute state alone.
+If the volume card shows **BOOST INACTIVE**, the requested gain above 100% is pending. The card reports the current Windows level and the reason. The default route uses direct linear gain, so a high setting can exceed digital full scale and should be tested with the physical output kept low. Turning Volume off leaves the physical output level and mute state alone.
 
 Open the 3D map gear for dialogue clarity, center level, relative head size, ear cues, independent headphone trims and the height mix. **Output** reports the endpoint format. **Check effects** compares the same Windows playback samples in memory. **Object test** plays a quiet moving sound. The optional Windows object path also works with the app’s own dubbed speech. Original game objects cannot be recovered from mixed PCM.
 

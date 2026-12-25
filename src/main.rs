@@ -111,7 +111,9 @@ fn load_audiophile_settings(enabled: bool) -> engine_control::AudiophileControlS
     };
     engine_control::AudiophileControlSettings {
         enabled,
-        boost_mode: 1,
+        // Default to direct linear gain. The user asked for loudness control without a
+        // level-dependent limiter. The optional protected mode remains an explicit engine API.
+        boost_mode: 0,
         neural_mode: 0,
         vocal_clarity_pct: amount("StudioVoice", 28),
         transient_pct: amount("StudioDetail", 22),
@@ -389,7 +391,7 @@ fn render_amp_settings_body(
                     .size(11.0)
                     .strong()
                     .color(GOLD_BRIGHT),
-            ).on_hover_text("Requested digital gain before peak protection. Loud recordings have less room for boost.");
+            ).on_hover_text("Direct digital gain target. 1000% is a very high software level and can clip loud recordings.");
             ui.end_row();
 
             ui.label(RichText::new("Signal").size(10.5).color(MUTED));
@@ -6094,7 +6096,7 @@ fn show_vertical_slider(
     } else if kind == VerticalSliderKind::Speed {
         response.on_hover_text("Speed: Auto or 0.75x–2.00x");
     } else if kind == VerticalSliderKind::Percent200 {
-        response.on_hover_text("Volume: Auto or 25%–200% clean boost");
+        response.on_hover_text("Volume: Auto or 25%–1000% linear boost");
     } else {
         response.on_hover_text("Intensity: 1%–100%");
     }

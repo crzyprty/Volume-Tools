@@ -1,3 +1,14 @@
+## 25 Aralık 2026 · 1.3.13 doğrusal yüksek kazanç ve setup güncellemesi
+
+**Amaç** — Kullanıcının limiter olmadan yalnızca doğrusal ses yüksekliği istemi, 1000% seviyesinin gerçekten yüksek çalışması ve düzeltilen hataların ayrı bir Markdown raporunda verilmesi.
+
+**Değişiklikler** — `crates/volume-tools-router/src/lib.rs` RAW canlı rotada `Master` lookahead ve seviye bağımlı limiter katmanını bypass ediyor, çıkış gecikmesini sıfır raporluyor ve yüksek kazancı olduğu gibi ölçüyor. `crates/volume-tools-router/src/live.rs` yeniden bağlanma varsayılanını RAW moda aldı. `src/main.rs` yeni varsayılanı doğrusal kazanç yaptı, 25–1000% açıklamasını güncelledi. README, FAQ ve gizlilik sayfaları limiter koruması açıklamalarını doğrusal kazanç ve kalibrasyon uyarısıyla değiştirdi. `docs/onarim-raporu-1.3.13.md` bulunan hataları, düzeltmeleri, sınamaları ve sınırları topluyor. Sürüm dosyaları 1.3.13’e yükseltildi.
+
+**Not** — Kullanıcının istediği gibi normal arayüz yolu limiter kullanmıyor. Eski korumalı mod iç API uyumluluğu için tutuldu, varsayılan akış onu seçmiyor. 1000% dijital kazançtır, fiziksel dB SPL ölçümü kalibrasyon olmadan garanti edilemez.
+
+**Komutlar ve sonuçlar** — `.agents/qa.ps1 rust` exit 0 oldu. Router hedefinde 96 test geçti, 5 test atlandı. Uygulama hedefinde 69 test geçti, 24 test atlandı. Yeni RAW kazanç testi 1/1 başarılı. `.agents/qa.ps1 web` Chrome’da 360, 1280 ve 1920 pikselde 6/6 başarılı oldu. İlk web koşusu eski `+100 dB before linked peak protection` beklentisi nedeniyle başarısız oldu, test beklentisi yeni doğrusal kazanç metnine çekilince tekrar başarılı oldu. `.agents/qa.ps1 setup` exit 0 oldu. DSP öz sınaması ve korumalı çıkış öz sınaması başarılı.
+
+**Paket ve uzak durum** — `../dist/VolumeTools-Setup.exe` 1.3.13, imzasız, SHA-256 `B64DC615DF311D2905085585517D97497DE05E0CD48B4E937AE6AACC7269545E`. `../dist/VolumeTools-Setup-Test.exe` 1.3.13, `CN=Volume Tools Development` test imzası geçerli, SHA-256 `60675A28FC1D9616087CA5C9F2CD89D30A1B681E6BE54509591DD8B750C78271`. Windows ses sürücüsü bu makinede Kod 52 ile engelli, fiziksel hoparlör dinlemesi yapılamadı. Bu değişiklikler henüz commit ve push edilmedi, sonraki adım kaynak ve raporu gönderip Actions sonucunu doğrulamak.
 
 ## 25 Aralık 2026 · 1.3.12 ses, dublaj listeleri ve kesinti onarımı
 

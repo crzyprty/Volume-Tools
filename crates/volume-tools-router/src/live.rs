@@ -39,9 +39,9 @@ pub fn native_latency() -> bool { NATIVE_LATENCY.load(Ordering::Relaxed) }
 pub fn set_native_latency(enabled:bool) { NATIVE_LATENCY.store(enabled, Ordering::Relaxed); }
 pub(super) fn buffer_hns(native: bool) -> i64 { if native { 200_000 } else { 800_000 } }
 
-// Discard stale legacy output-mode bits on reconnect, including the overdrive bit.
+// Reconnect with the user's requested gain and the default raw linear mode.
 fn studio_params(requested:u32)->u32 {
-    (requested & 0x3fff_ffff) | (volume_boss_dsp::BOOST_OUTPUT_MODE_CLEAN_LIMITER << 30)
+    (requested & 0x3fff_ffff) | (volume_boss_dsp::BOOST_OUTPUT_MODE_RAW << 30)
 }
 
 /// Preserve both explicit 6-band EQ and 3D enable flags on the live route.
@@ -1582,7 +1582,8 @@ fn process_capture_bytes(
     dsp.set_mask_percent(control.mask_percent());
     dsp.set_hrtf_profile(control.hrtf_profile());
     dsp.set_audiophile_params(studio_params(control.audiophile_params()));
-    // Live WASAPI always uses the 100 dB curve behind linked peak protection.
+    // Keep the extended-range flag for the control ABI. RAW live output applies the requested
+    // gain directly and does not place it behind linked peak protection.
     dsp.set_extended_boost(true);
 
     let personal = if packed_eq & volume_boss_dsp::SOUND_3D_FLAG_ENABLED != 0 {
@@ -2248,7 +2249,7 @@ fn run_live_route_until_switch(
         );
         let clean_batch = boundaries.offsets.is_empty();
         if output_active && received_pcm {
-            let mut delay = dsp.master.latency_frames();
+            let mut delay = dsp.output_latency_frames();
             if (capture_channels == 2 || render_channels <= 2) && dsp.audiophile.is_enabled() {
                 delay += dsp.last_audiophile_report.latency_frames;
             }
@@ -2596,9 +2597,12 @@ mod endpoint_tests {
     }
 
     #[test]
-    fn live_route_always_selects_protection() {
+    fn live_route_reconnects_with_raw_linear_gain() {
         for mode in 0..4 {
-            assert_eq!(super::studio_params((mode << 30) | 0x101), (1 << 30) | 0x101);
+            assert_eq!(
+                super::studio_params((mode << 30) | 0x101),
+                volume_boss_dsp::BOOST_OUTPUT_MODE_RAW << 30 | 0x101
+            );
         }
     }
 

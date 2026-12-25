@@ -17,7 +17,7 @@ for (const file of ['faq', 'privacy']) {
       for (const phrase of [
         'working Volume Tools virtual output', 'This installer does not install the driver',
         'without processing system audio', 'main 3D Sound switch', 'gear in the upper-right',
-        'Amp controls restoration', '+100 dB before linked peak protection',
+        'Amp controls restoration', 'very high linear software level',
         'BOOST INACTIVE', 'Provider has ten options', 'ten choices each for Speech, Translate and Voice',
         'Duck lowers the original audio', '0.75× to 2.00×', '6.8 GB',
         'PolyForm Shield 1.0.0', 'Earlier MIT grants remain valid', 'SysVAD driver uses MS-PL',

@@ -1,4 +1,5 @@
-//! Linked output dynamics. All buffers and filter coefficients are prepared at route creation.
+//! Optional linked output dynamics. Raw boost mode bypasses this stage so the volume control
+//! remains a direct linear gain without a limiter or level-dependent envelope.
 use audiophile_engine::dsp::Biquad;
 use std::f64::consts::{FRAC_1_SQRT_2 as Q, TAU};
 const N: usize = 8;

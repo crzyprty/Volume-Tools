@@ -84,3 +84,10 @@ Bu tabloyu `.agents/qa.ps1` günceller. `+local` işareti henüz commit edilmemi
 | 2026-12-25 18:33:20Z | 467f08757b5d+local | cargo test --workspace --locked --no-fail-fast | 0 | 31 |
 | 2026-12-25 18:36:54Z | 467f08757b5d+local | cargo test --workspace --locked --no-fail-fast | 0 | 39 |
 | 2026-12-25 18:37:47Z | 467f08757b5d+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 185 |
+| 2026-12-25 19:04:14Z | d72cbdc889d7 | cmd.exe /d /c scripts\build-setup.cmd | 101 | 92 |
+| 2026-12-25 19:05:54Z | d72cbdc889d7 | cmd.exe /d /c scripts\build-setup.cmd | 101 | 8 |
+| 2026-12-25 19:12:46Z | d72cbdc889d7+local | cargo test --workspace --locked --no-fail-fast | 101 | 257 |
+| 2026-12-25 19:17:15Z | d72cbdc889d7+local | cargo test --workspace --locked --no-fail-fast | 0 | 30 |
+| 2026-12-25 19:17:47Z | d72cbdc889d7+local | npm.cmd test | 1 | 38 |
+| 2026-12-25 19:18:37Z | d72cbdc889d7+local | npm.cmd test | 0 | 39 |
+| 2026-12-25 19:19:21Z | d72cbdc889d7+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 885 |
