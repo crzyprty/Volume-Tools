@@ -2,6 +2,14 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 26 Aralık 2026 · 1.3.14 genel yayın doğrulaması
+
+**Yayın** — Kaynak ve günlük `bde19e9` ile main dalına gönderildi. `git fetch origin` ve ağaç karşılaştırması eşleşti. Kullanıcının yerel ve genel dağıtım onayıyla `release.yml` üzerinde publish seçildi. [Otomatik Windows QA](https://github.com/crzyprty/Volume-Tools/actions/runs/51847208516) ve [elle başlatılan QA ve yayın](https://github.com/crzyprty/Volume-Tools/actions/runs/51847209890) başarıyla tamamlandı. [v1.3.14](https://github.com/crzyprty/Volume-Tools/releases/tag/v1.3.14) etiketi `bde19e94b0af2ae65446e574c04ef073fc05b8a4` kaynak kaydına işaret ediyor. Sürüm notlarına Türkçe onarım raporu ve sürücü koşulları eklendi.
+
+**Kontroller** — GitHub API, `git fetch origin --tags`, `git rev-parse`, `curl.exe`, `Invoke-WebRequest`, `Get-FileHash` ve `Get-AuthenticodeSignature` kullanıldı. Latest ve sürüm bağlantıları üzerinden iki ayrı indirme doğrulandı. Kurulum 1.3.14.0, 19.966.759 bayt, yayıncı imzasız. GitHub varlık özeti, SHA256SUMS.txt ve iki indirme aynı SHA-256 değerini verdi. Doğrulanan dosya ve sağlama toplamı `../dist/` dizinine alındı. Buradaki `VolumeTools-Setup.exe` özeti `23F17DE1528227DF74B0920E302DAD45C865F8D9730331DA92D76D2060E70539`. Yerel test dosyası önceki imza ve özetini korudu. Genel yayına eklenmedi.
+
+**Sınır** — Yerel test model kopyalarının klasör temizliği engellendi. Büyük kopyalar yalnızca kaynakla SHA-256 eşitliği kontrol edilerek dosya bazında kaldırıldı. Kullanıcı önbelleği korundu. Sıradaki donanım doğrulaması, imzalı sanal sürücüyle fiziksel dinleme ve temiz Windows kurulumudur.
+
 ## 25 Aralık 2026 · 1.3.14 RAW kazanç, dublaj ve kurulum
 
 **Kapsam** — Kullanıcı salt yüksek kazanç, onar farklı seçenek, ayrı onarım raporu, yerel kurulum ve herkese açık Latest yayını istedi. [Onarım raporu](onarim-raporu-1.3.14.md) davranışları ve sınırları özetliyor. Önceki günlükte paragraf sonuna kaymış belge başlığı da düzeltildi.
