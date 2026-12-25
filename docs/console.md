@@ -96,3 +96,4 @@ Bu tabloyu `.agents/qa.ps1` günceller. `+local` işareti henüz commit edilmemi
 | 2026-12-25 20:13:39Z | ed5b749cf1bb+local | cargo test --workspace --locked --no-fail-fast | 0 | 75 |
 | 2026-12-25 20:12:46Z | ed5b749cf1bb+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 234 |
 | 2026-12-25 20:57:23Z | ed5b749cf1bb+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 60 |
+| 2026-12-25 21:50:16Z | 63bd0541e16a | git status --short --branch | 0 | 0 |

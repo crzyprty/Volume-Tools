@@ -1,5 +1,7 @@
 # Volume Tools ve Dolby Atmos kapsamlı teknik rapor
 
+> 1.3.14 için [yeni karşılaştırma ve geliştirici rehberine](dolby-atmos-karsilastirma-1.3.14.md) bakın. Aşağıdaki teknik inceleme 1.3.10 dönemini belgeliyor.
+
 > **24 Aralık 2026 güncellemesi** — Aşağıdaki bulgular 1.3.10 sürümünü anlatır. 1.3.11 için çok kanallı dublaj, SpeechMask, kanal maskesi ve model uyumluluğundaki değişiklikler [test notlarında](dublaj-1.3.11.md) yer alıyor. Fiziksel hoparlör ölçümü ve sürücü imzası açık kalıyor.
 
 > Bu rapordaki açık kaynak ifadeleri incelenen MIT sürümüne aittir. Güncel uygulama [PolyForm Shield 1.0.0](../LICENSE) koşullarıyla sunulur. [Lisans kapsamı](lisanslama.md)

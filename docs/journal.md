@@ -2,6 +2,16 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 26 Aralık 2026 · Dolby Atmos ve Volume Tools 1.3.14 karşılaştırması
+
+**Amaç ve dosyalar** — Paylaşılan üç Markdown belgesindeki iddialar 1.3.14 kaynaklarıyla karşılaştırıldı. [Türkçe rapor](dolby-atmos-karsilastirma-1.3.14.md) kullanım senaryolarını, tutarlılık bulgularını, yapay zekâ için sıralı işleri ve kör deney tasarımını içeriyor. README, `docs/dolby-atmos.md`, `docs/dolby-atmos-kapsamli-rapor.md`, bu günlük ve `docs/console.md` güncellendi. Uygulama, paket, aygıt ve Windows ayarları değişmedi.
+
+**İnceleme** — `git status -sb`, `git fetch origin`, `git log -5 --oneline --decorate`, `git rev-list --left-right --count HEAD...origin/main` ve `git diff --stat v1.3.14..HEAD` ile 63bd054 tabanı doğrulandı. GitHub API üzerinden Latest, açık kayıtlar ve [son QA ile yayın](https://github.com/crzyprty/Volume-Tools/actions/runs/51847209890) kontrol edildi. Dolby, Microsoft ve ITU kaynakları okundu. `rg`, `Get-Content`, `Get-CimInstance`, `Get-PnpDeviceProperty` ve Windows Runtime sorguları kullanıldı. İlk uzamsal biçim sorgusunda kısa MMDevice kimliği boş sonuç verdi. Aygıt arayüzü kimlikleriyle yeniden sorgulandı. Sanal bağdaştırıcı ve çıkış sorun kodu 0. İki fiziksel çıkışın uzamsal biçimleri farklı. Rota planlanabildi. Uçtan uca ses doğrulanmadı.
+
+**Kontroller** — `./.agents/qa.ps1 status`, `./.agents/spatial-audit.ps1`, `python -B .agents/blind_abx.py --self-test`, `cargo test --offline --locked --release -p volume-tools-router -p volume-boss-dsp --no-fail-fast -- --test-threads=1` ve `cargo build --offline --locked --release -p volume-tools-router` çalıştırıldı. 71 + 11 + 99 test geçti, 5 aygıt testi atlandı. Betikteki 11 deney tekrar sayılmadı. Yönlendiricide `--probe`, `--spatial-probe`, `--self-test` ve üç kez `--benchmark` çalıştı. 60.000 blokta 10 ms aşımı yok. Kurulum ve genel sürüm üretilmedi.
+
+**Ek deneyler ve sonraki iş** — Geçici Rust deneyinde ilk bağlantı denemeleri makro bağımlılığı ve LTO nedeniyle başarısız oldu. Derlenen DLL dizinleri ve ThinLTO ile düzeldi. 3D için sıfırlarla genişletilen stereoda konuşma maskesinin etkisiz kaldığı ve tepe sırasına göre farklı öneri verildiği tekrarlandı. Rapordaki ek test mevcut kaynak işlevleriyle beklendiği gibi başarısız oldu. Yalnız deneyde en büyük tepeyi karşılaştıran koşul ile geçti. Kaynak değişmedi. Python belge denetiminde bir satır aralığı düzeltildi. `git diff --check` satır sonu uyarıları dışında temiz. Sırada iki kalıcı regresyon testi, etkin çıkış bilgisinin tutarlılığı, temiz sistemde kurulum ve dinleyicili karşılaştırma var.
+
 ## 26 Aralık 2026 · Yerel proje temizliği ve Git eşitleme
 
 **Kapsam** — Kullanıcının isteğiyle çalışma klasörünün tamamı ölçüldü. Geçici derlemelerle birlikte yaklaşık 45,06 GB olan toplam dosya boyutu 390 MB'a indi. Yaklaşık 44,67 GB dosya kaldırıldı. Bu ölçüm klasör içeriğini esas alır. Sabit bağlantılar ve eşitleme nedeniyle fiziksel diskteki alan değişimi farklı olabilir.

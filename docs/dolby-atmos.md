@@ -1,5 +1,7 @@
 # Volume Tools ve Dolby Atmos
 
+> [1.3.14 karşılaştırması, yeniden üretilen sorunlar ve geliştirme sırası](dolby-atmos-karsilastirma-1.3.14.md) güncel incelemeyi içerir. Aşağıdaki ölçümler önceki sürümlere aittir.
+
 **23 Aralık 2026 · Windows x64 · 1.3.10**
 
 Sıfırdan mimari açıklama, kod denetimi ve öncelikli geliştirme planı için [kapsamlı teknik rapora](dolby-atmos-kapsamli-rapor.md) bakın. Bu belge ölçüm ve kullanım karşılaştırmasının kısa sürümünü korur.
