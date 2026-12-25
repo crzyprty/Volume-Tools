@@ -278,7 +278,7 @@ impl Voice {
 
     pub const PICKS: [Self; 10] = [
         Self::Supertonic,
-        Self::V2F1,
+        Self::Windows,
         Self::Dfki,
         Self::Fahrettin,
         Self::Fettah,
@@ -328,12 +328,22 @@ impl Voice {
         }
     }
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Choices {
     pub asr: Asr,
     pub mt: Mt,
     pub voice: Voice,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Self {
+            asr: Asr::Small,
+            mt: Mt::M2M,
+            voice: Voice::Windows,
+        }
+    }
 }
 
 impl Choices {
@@ -437,7 +447,7 @@ pub(super) fn preferred_source() -> Option<String> {
 }
 pub(super) fn vad_path() -> Result<PathBuf,String> { install_vad(&cache_dir()?) }
 pub(super) fn chosen_asr() -> Asr {
-    selected().unwrap_or_default().asr
+    selected().map_or(Asr::Auto, |c| c.asr)
 }
 impl Asr {
     pub(super) fn gpu(self) -> bool {
@@ -484,14 +494,12 @@ fn sync_pack(name: &str, files: &[Model]) -> Result<(), String> {
     }
     Ok(())
 }
-fn sync_selected(c: Choices) -> Result<(), String> {
-    let (name, files) = c.mt.pack();
-    sync_pack(name, files)?;
-    if let Some(pack) = c.voice.archive() {
+fn sync_voice(voice: Voice) -> Result<(), String> {
+    if let Some(pack) = voice.archive() {
         pack.install()?;
-    } else if c.voice.v2() {
+    } else if voice.v2() {
         sync_pack("supertonic-2", SUPER2)?;
-    } else if c.voice != Voice::Windows {
+    } else if voice != Voice::Windows {
         sync_pack(VOICE_DIR, &SUPER)?;
     }
     Ok(())
@@ -807,11 +815,15 @@ pub fn sync_all() -> Result<(PathBuf, PathBuf), String> {
     if !enabled() {
         return Err("Automatic downloads paused".into());
     }
-    report("Checking all model files...");
+    report("Checking dubbing models...");
     let cache = cache_dir()?;
     let vad = install_vad(&cache)?;
 
-    let choices = selected().unwrap_or_default();
+    // Online translators still use hardware-selected local speech recognition.
+    let choices = selected().unwrap_or(Choices {
+        asr: Asr::Auto,
+        ..Default::default()
+    });
     let mut failure = None;
     let mut attempt = |job: &dyn Fn() -> Result<(), String>| -> Result<(), String> {
         if !enabled() || RECHECK.load(Ordering::Acquire) {
@@ -830,22 +842,22 @@ pub fn sync_all() -> Result<(PathBuf, PathBuf), String> {
         let _lock = lock(&cache)?;
         ensure_cached(&cache, model, find_existing(&folders(&cache), model)).map(|_| ())
     };
+    // Prioritize the saved route, including any legacy package it still uses.
+    // Other downloads come only from the ten entries in each menu.
     attempt(&|| speech(choices.asr))?;
-    attempt(&|| sync_selected(choices))?;
+    let (name, files) = choices.mt.pack();
+    attempt(&|| sync_pack(name, files))?;
+    attempt(&|| sync_voice(choices.voice))?;
     attempt(&|| sync_pack(QDIR, &QWEN))?;
-    for &(mt, _, _) in Mt::MENU {
+    for mt in Mt::PICKS.into_iter().filter(|m| *m != choices.mt) {
         let (name, files) = mt.pack();
         attempt(&|| sync_pack(name, files))?;
     }
-    attempt(&|| sync_pack(VOICE_DIR, &SUPER))?;
-    attempt(&|| sync_pack("supertonic-2", SUPER2))?;
-    for &(voice, _, _) in Voice::MENU {
-        if let Some(pack) = voice.archive() {
-            attempt(&|| pack.install().map(|_| ()))?;
-        }
+    for voice in Voice::PICKS.into_iter().filter(|v| *v != choices.voice) {
+        attempt(&|| sync_voice(voice))?;
     }
-    for &(asr, _, _) in Asr::MENU {
-        if !matches!(asr, Asr::Auto | Asr::Qwen) {
+    for asr in Asr::PICKS {
+        if asr != choices.asr && asr != Asr::Qwen {
             attempt(&|| speech(asr))?;
         }
     }
@@ -853,7 +865,8 @@ pub fn sync_all() -> Result<(PathBuf, PathBuf), String> {
         return Err(error);
     }
     report("");
-    Ok((find_existing(&folders(&cache), &WHISPER).ok_or("Missing Whisper")?, vad))
+    let whisper = find_existing(&folders(&cache), &SMALL_Q5).ok_or("Missing Whisper Small Q5")?;
+    Ok((whisper, vad))
 }
 
 fn find_existing(folders: &[PathBuf], model: &Model) -> Option<PathBuf> {
@@ -1071,6 +1084,14 @@ mod tests {
         check(Asr::PICKS, Asr::MENU);
         check(Mt::PICKS, Mt::MENU);
         check(Voice::PICKS, Voice::MENU);
+        let defaults = Choices::default();
+        assert!(Asr::PICKS.contains(&defaults.asr));
+        assert!(Mt::PICKS.contains(&defaults.mt));
+        assert!(Voice::PICKS.contains(&defaults.voice));
+        assert!(Asr::PICKS.contains(&Asr::Qwen));
+        assert!(Asr::PICKS.contains(&Asr::Small));
+        assert!(Voice::PICKS.contains(&Voice::Supertonic));
+        assert!(Voice::PICKS.contains(&Voice::Windows));
         assert_eq!(
             Asr::PICKS
                 .iter()
@@ -1099,6 +1120,18 @@ mod tests {
     }
 
     #[test]
+    fn saved_models_outside_the_short_lists_still_load() {
+        let raw = r#"{"asr":"Auto","mt":"OpusRuEn","voice":"V2F1"}"#;
+        let c: Choices = serde_json::from_str(raw).unwrap();
+        assert_eq!((c.asr, c.mt, c.voice), (Asr::Auto, Mt::OpusRuEn, Voice::V2F1));
+        assert!(!Asr::PICKS.contains(&c.asr));
+        assert!(!Mt::PICKS.contains(&c.mt));
+        assert!(!Voice::PICKS.contains(&c.voice));
+        assert!(c.validate(Some("ru-RU"), "en-US").is_ok());
+        assert_eq!(serde_json::to_string(&c).unwrap(), raw);
+    }
+
+    #[test]
     #[ignore = "Downloads missing quick picks into the verified model cache"]
     fn prepare_quick_picks() {
         let mut failures = Vec::new();
@@ -1116,7 +1149,6 @@ mod tests {
             } else { eprintln!("Prepared {model:?}"); }
         }
         sync_pack(VOICE_DIR, &SUPER).unwrap();
-        sync_pack("supertonic-2", SUPER2).unwrap();
         sync_pack(QDIR, &QWEN).unwrap();
         for pack in Voice::PICKS.into_iter().filter_map(Voice::archive) {
             pack.install().unwrap();

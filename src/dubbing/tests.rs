@@ -12,6 +12,7 @@ fn stopped_session_cannot_publish_late_status() {
 #[test]
 fn saved_provider_labels_round_trip() {
     assert_eq!(TranslationProvider::SERVICES.len(), 10);
+    let mut labels = std::collections::HashSet::new();
     assert_eq!(
         TranslationProvider::SERVICES
             .iter()
@@ -20,6 +21,7 @@ fn saved_provider_labels_round_trip() {
         7
     );
     for provider in TranslationProvider::SERVICES {
+        assert!(labels.insert(provider.label()));
         assert_eq!(
             TranslationProvider::from_registry(provider.label()),
             provider
@@ -427,13 +429,13 @@ fn original_audio_ducking_setting_uses_auto_and_clamps() {
 #[test]
 fn dubbing_boost_is_audible_and_preserves_the_voice_waveform() {
     let mut unity = vec![0.05, -0.4, 0.9];
-    apply_dubbing_output_dynamics(&mut unity, 1.0);
+    apply_dubbing_output_dynamics(&mut unity, 1.0, 0.98);
     assert!((unity[0] - 0.05).abs() < 1e-6);
     assert!((unity[1] + 0.4).abs() < 1e-6);
     assert!((unity[2] - 0.9).abs() < 1e-6);
 
     let mut boosted = vec![0.05, -0.4, 0.9];
-    apply_dubbing_output_dynamics(&mut boosted, 2.0);
+    apply_dubbing_output_dynamics(&mut boosted, 2.0, 0.98);
     let linked_gain = boosted[0] / unity[0];
     assert!(linked_gain > 1.0);
     assert!((boosted[1] / unity[1] - linked_gain).abs() < 1e-5);
@@ -441,9 +443,41 @@ fn dubbing_boost_is_audible_and_preserves_the_voice_waveform() {
     assert!(boosted.iter().all(|sample| sample.abs() <= 0.98));
 
     let mut attenuated = vec![0.8, -0.8];
-    apply_dubbing_output_dynamics(&mut attenuated, 0.5);
+    apply_dubbing_output_dynamics(&mut attenuated, 0.5, 0.98);
     assert!((attenuated[0] - 0.4).abs() < 1e-6);
     assert!((attenuated[1] + 0.4).abs() < 1e-6);
+
+    for gain in [0.5, 1., 2.] {
+        let mut loud = [2.4, -0.6, f32::NAN, f32::INFINITY];
+        apply_dubbing_output_dynamics(&mut loud, gain, 0.98);
+        assert!((loud[0] - 0.98).abs() < 1e-6);
+        assert_eq!(loud[0], -4. * loud[1]);
+        assert_eq!(loud[2..], [0., 0.]);
+    }
+}
+
+#[test]
+fn dubbed_speech_lifts_quiet_phrases_and_leaves_headroom_for_the_bed() {
+    for amplitude in [0., 0.0001, 0.03, 1.6] {
+        let mut samples: Vec<f32> = (0..4800)
+            .flat_map(|i| {
+                let s = if i % 4 < 2 { amplitude } else { -amplitude };
+                [s, -s * 0.5]
+            }).collect();
+        prepare_dubbed_speech(&mut samples, 2, 48000);
+        let peak = volume_tools_router::measure_peak(&samples, 2).true_peak;
+        assert!(peak <= 0.76001);
+        assert_eq!(samples[0], 0.);
+        assert_eq!(samples.last(), Some(&0.));
+        assert!(samples.chunks_exact(2).all(|f| f[1] == -0.5 * f[0]));
+        if amplitude <= 0.0001 {
+            assert_eq!(samples[4800], amplitude);
+        } else if amplitude < 0.1 {
+            assert!((samples[4800] - amplitude * 2.).abs() < 1e-6);
+        } else {
+            assert!(peak > 0.75);
+        }
+    }
 }
 
 #[test]
@@ -490,6 +524,12 @@ fn dubbing_capture_leveler_stabilizes_quiet_loud_and_fluctuating_speech() {
             .collect()
     };
     let quiet_out = level_dubbing_speech(&make_tone(0.005, 8000), 16000.0).unwrap();
+    let mut dirty = make_tone(0.005, 8000);
+    dirty[0] = f32::NAN;
+    dirty[300] = f32::INFINITY;
+    let cleaned = level_dubbing_speech(&dirty, 16000.0).unwrap();
+    assert!(cleaned.iter().all(|sample| sample.is_finite()));
+    assert!(rms(&cleaned[1600..]) > 0.16);
     let whisper_out = level_dubbing_speech(&make_tone(0.0008, 8000), 16000.0).unwrap();
     let loud_out = level_dubbing_speech(&make_tone(0.75, 8000), 16000.0).unwrap();
     let quiet_rms = rms(&quiet_out[1600..]);

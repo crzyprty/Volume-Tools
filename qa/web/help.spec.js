@@ -18,12 +18,15 @@ for (const file of ['faq', 'privacy']) {
         'working Volume Tools virtual output', 'This installer does not install the driver',
         'without processing system audio', 'main 3D Sound switch', 'gear in the upper-right',
         'Amp controls restoration', '+100 dB before linked peak protection',
+        'BOOST INACTIVE', 'Provider has ten options', 'ten choices each for Speech, Translate and Voice',
+        'Duck lowers the original audio', '0.75× to 2.00×', '6.8 GB',
         'PolyForm Shield 1.0.0', 'Earlier MIT grants remain valid', 'SysVAD driver uses MS-PL',
         'Shared WASAPI is tried first', 'fallback if supported', 'Code 52', 'low device volume'
       ]) {
         await expect(body).toContainText(phrase);
       }
       await expect(body).not.toContainText(/play audio file|click\s+studio|\+50 dB|±0\.995|600%–1000%|RAW APO bypass/i);
+      await expect(body).not.toContainText(/All models|exceeds 30 GB|spoken dubbing output volume|dubbing voice boost/i);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       expect(overflow).toBeLessThanOrEqual(1);
       if (file === 'faq') {

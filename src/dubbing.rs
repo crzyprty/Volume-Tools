@@ -406,6 +406,7 @@ fn resolve_current_local_languages(
     resolve_local_languages(settings, source.as_deref(), &target)
 }
 
+#[cfg(test)]
 fn translation_sample(source: &str) -> Result<&'static str, String> {
     Ok(match models::language_code(source).as_str() {
         "ar" => "أين محطة القطار؟",
@@ -440,11 +441,7 @@ fn translation_sample(source: &str) -> Result<&'static str, String> {
     })
 }
 
-/// Only public, built-in examples are sent. No live audio or transcript is read.
-pub fn test_translation(settings: &TranslationSettings) -> Result<String, String> {
-    test_translation_for(settings, get_source_lang().as_deref(), &target_locale())
-}
-
+#[cfg(test)]
 fn test_translation_for(
     settings: &TranslationSettings,
     source: Option<&str>,
@@ -853,9 +850,7 @@ fn source_lang_short(full: &str) -> Option<String> {
         _ => short,
     })
 }
-/// Vocal Formant Isolation Pre-Filter:
-/// High-pass at 65 Hz: cleanly cuts DC drift, 50/60 Hz mains hum, and sub-bass rumble (<65Hz)
-/// while strictly preserving all human speech fundamentals and full sibilant clarity (up to 8000 Hz).
+/// High-pass at 65 Hz to reduce rumble and DC drift before voice detection.
 fn filter_vocal_band(samples: &[f32], sample_rate: f32) -> Vec<f32> {
     if samples.is_empty() {
         return Vec::new();
@@ -863,7 +858,9 @@ fn filter_vocal_band(samples: &[f32], sample_rate: f32) -> Vec<f32> {
     let hp = volume_boss_dsp::BiquadCoeffs::high_pass(65.0, sample_rate, 0.707);
     let mut state_hp = volume_boss_dsp::BiquadState::default();
 
-    samples.iter().map(|&s| state_hp.process(s, &hp)).collect()
+    samples.iter()
+        .map(|&s| state_hp.process(if s.is_finite() { s.clamp(-8., 8.) } else { 0. }, &hp))
+        .collect()
 }
 
 #[inline]
@@ -1599,7 +1596,7 @@ pub fn apply_anti_pop_enveloping(samples: &mut [f32], channels: usize, sample_ra
         return;
     }
     let total_frames = samples.len() / channels;
-    if total_frames < 8 {
+    if total_frames == 0 {
         return;
     }
     let fade_in_frames = ((sample_rate as f32 * 0.005).round() as usize)
@@ -1619,7 +1616,7 @@ pub fn apply_anti_pop_enveloping(samples: &mut [f32], channels: usize, sample_ra
     }
 
     for f in 0..fade_out_frames {
-        let t = f as f32 / fade_out_frames as f32;
+        let t = (f + 1) as f32 / fade_out_frames as f32;
         let gain = 0.5 * (1.0 + (std::f32::consts::PI * t).cos());
         let base = (total_frames - fade_out_frames + f) * channels;
         for c in 0..channels {
@@ -1819,14 +1816,14 @@ impl Drop for MixFormatGuard {
         }
     }
 }
-fn apply_dubbing_output_dynamics(samples: &mut [f32], requested_gain: f32) {
+// Keep a single scale factor for the whole utterance, including stereo and
+// gains below unity. Clipping a vocoder or WSOLA overshoot flattens consonants.
+fn apply_dubbing_output_dynamics(samples: &mut [f32], requested_gain: f32, ceiling: f32) {
     let gain = if requested_gain.is_finite() {
         requested_gain.clamp(0.25, 2.0)
     } else {
         1.0
     };
-    const CEILING: f32 = 0.98;
-
     let mut peak = 0.0_f32;
     for sample in samples.iter_mut() {
         if !sample.is_finite() {
@@ -1834,13 +1831,25 @@ fn apply_dubbing_output_dynamics(samples: &mut [f32], requested_gain: f32) {
         }
         peak = peak.max(sample.abs());
     }
-    let clean_gain = if gain > 1.0 && peak * gain > CEILING {
-        CEILING / peak.max(f32::MIN_POSITIVE)
-    } else {
-        gain
-    };
+    let clean_gain = gain.min(ceiling / peak.max(f32::MIN_POSITIVE));
     for sample in samples {
-        *sample = (*sample * clean_gain).clamp(-CEILING, CEILING);
+        *sample = (*sample * clean_gain).clamp(-ceiling, ceiling);
+    }
+}
+
+fn prepare_dubbed_speech(samples: &mut [f32], channels: usize, sample_rate: u32) {
+    // Speech goes to its own render stream. Leave room for the original audio
+    // (about 0.21 peak after the default 12 dB duck on the protected route).
+    const VOICE_PEAK: f32 = 0.76;
+    apply_anti_pop_enveloping(samples, channels, sample_rate);
+    apply_dubbing_output_dynamics(samples, 1., 0.98);
+    let meter = volume_tools_router::measure_peak(samples, channels);
+    let rms = (meter.energy / meter.samples.max(1) as f64).sqrt() as f32;
+    // Lift quiet sentences by at most 6 dB, leaving pauses and noise alone.
+    let gain = if rms >= 0.003 { (0.12 / rms).clamp(1., 2.) } else { 1. };
+    let scale = gain.min(VOICE_PEAK / meter.true_peak.max(f32::MIN_POSITIVE));
+    for sample in samples {
+        *sample *= scale;
     }
 }
 
@@ -1857,9 +1866,11 @@ fn play_pcm_wasapi_cancellable(
         return Ok(());
     }
 
+    if channels > 12 || !samples.len().is_multiple_of(channels) {
+        return Err("Invalid speech channel layout".into());
+    }
     let mut enveloped = samples.to_vec();
-    apply_dubbing_output_dynamics(&mut enveloped, 1.0);
-    apply_anti_pop_enveloping(&mut enveloped, channels, sample_rate);
+    prepare_dubbed_speech(&mut enveloped, channels, sample_rate);
 
     unsafe {
         (|| -> Result<(), String> {

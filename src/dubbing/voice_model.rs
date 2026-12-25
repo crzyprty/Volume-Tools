@@ -153,10 +153,16 @@ impl VoiceEngine {
         let emb = self
             .encoder
             .run(ort::inputs!["text_ids"=>ids,"style_ttl"=>&ttl,"text_mask"=>&mask])?;
+        // Keep the same synthesized fixture between recognition test runs.
+        use rand::Rng;
+        #[cfg(test)]
+        let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(0);
+        #[cfg(not(test))]
+        let mut rng = rand::thread_rng();
         let noise: Vec<f32> = (0..144 * len)
             .map(|_| {
-                let r = (-2. * rand::random::<f32>().max(1e-7).ln()).sqrt();
-                r * (std::f32::consts::TAU * rand::random::<f32>()).cos()
+                let r = (-2. * rng.r#gen::<f32>().max(1e-7).ln()).sqrt();
+                r * (std::f32::consts::TAU * rng.r#gen::<f32>()).cos()
             })
             .collect();
         let mut x = Tensor::from_array(([1, 144, len], noise))?.into_dyn();
@@ -177,17 +183,9 @@ impl VoiceEngine {
         }
         let result = self.vocoder.run(ort::inputs!["latent"=>x])?;
         let pcm = result["wav_tts"].try_extract_tensor::<f32>()?.1;
-        Ok(pcm
-            .iter()
-            .take(frames)
-            .map(|v| {
-                if v.is_finite() {
-                    v.clamp(-0.97, 0.97)
-                } else {
-                    0.
-                }
-            })
-            .collect())
+        let mut output = pcm[..frames.min(pcm.len())].to_vec();
+        super::apply_dubbing_output_dynamics(&mut output, 1., 0.97);
+        Ok(output)
     }
 }
 

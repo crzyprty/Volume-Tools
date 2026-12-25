@@ -1146,10 +1146,11 @@ fn wsola_time_scale(samples: &[f32], sample_rate: u32, channels: usize, speed: f
         if w > 1e-4 {
             let base = f * channels;
             for c in 0..channels {
-                scaled[base + c] = (scaled[base + c] / w).clamp(-0.98, 0.98);
+                scaled[base + c] /= w;
             }
         }
     }
+    super::apply_dubbing_output_dynamics(&mut scaled, 1., 0.98);
     scaled
 }
 
@@ -1208,9 +1209,10 @@ fn wsola_pitch_and_speed(
                     + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
                     + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3);
             prev_lpf[c] += (cubic - prev_lpf[c]) * lpf_alpha;
-            out.push(prev_lpf[c].clamp(-0.98, 0.98));
+            out.push(prev_lpf[c]);
         }
     }
+    super::apply_dubbing_output_dynamics(&mut out, 1., 0.98);
     out
 }
 

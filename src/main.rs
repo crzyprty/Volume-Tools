@@ -330,11 +330,9 @@ fn render_amp_settings_body(
         let status = if connected { "" } else { "Pending " };
         format!("{status}{shown_gain:.2}×  ·  {:+.1} dB digital", 20.0 * shown_gain.log10())
     };
-    let signal_text = if !*amp_enabled {
-        "Direct · Peak protection"
-    } else {
-        "Restoration · Peak protection"
-    };
+    let mode = if *amp_enabled { "Restoration" } else { "Direct" };
+    let state = if connected { "" } else { "Pending · " };
+    let signal_text = format!("{state}{mode} · Peak protection");
 
     ui.spacing_mut().item_spacing.y = 0.5;
     ui.spacing_mut().interact_size.y = 14.0;
@@ -441,26 +439,42 @@ fn render_amp_settings_body(
 }
 
 #[cfg(windows)]
-fn render_speech_models(ui: &mut egui::Ui, choices: &mut dubbing::models::Choices, all: bool, provider: impl FnOnce(&mut egui::Ui)) {
-    use dubbing::models::{self,Asr,Mt,Voice};
-    fn pick<T: Copy+PartialEq>(ui:&mut egui::Ui,label:&str,value:&mut T,options:&[(T,&str,&str)], picks: [T;10], all: bool) {
-        let title=options.iter().find(|o|o.0==*value).unwrap();
+fn render_speech_models(
+    ui: &mut egui::Ui,
+    choices: &mut dubbing::models::Choices,
+    provider: impl FnOnce(&mut egui::Ui),
+) {
+    use dubbing::models::{self, Asr, Mt, Voice};
+    fn pick<T: Copy + PartialEq>(
+        ui: &mut egui::Ui,
+        label: &str,
+        value: &mut T,
+        catalog: &[(T, &str, &str)],
+        picks: [T; 10],
+    ) {
+        // An earlier saved choice remains active until the user replaces it.
+        // Keep its label separate from the ten selectable options.
+        let title = catalog.iter().find(|row| row.0 == *value).unwrap();
+        let mut tooltip = format!("{}\n{}", title.1, title.2);
+        if !picks.contains(value) {
+            tooltip.push_str("\nSaved in a previous version. Choose a new model to replace it.");
+        }
+        if label == "Speech" {
+            let active = models::active();
+            if !active.is_empty() {
+                tooltip.push_str(&format!("\nRunning   {active}"));
+            }
+        }
         ui.label(RichText::new(label).size(11.5).color(MUTED));
-        egui::ComboBox::from_id_salt(("local-model",label))
+        egui::ComboBox::from_id_salt(("local-model", label))
             .selected_text(RichText::new(title.1).size(11.5))
-            .width(ui.available_width()).height(300.).truncate().show_ui(ui,|ui| {
+            .width(ui.available_width())
+            .height(300.)
+            .truncate()
+            .show_ui(ui, |ui| {
                 ui.set_width(248.);
-                if label == "Speech" {
-                    let active = models::active();
-                    if !active.is_empty() {
-                        ui.small(format!("Running   {active}"));
-                    }
-                }
-                let quick = picks
-                    .iter()
-                    .filter_map(|id| options.iter().find(|row| row.0 == *id));
-                let extra = options.iter().filter(|row| all && !picks.contains(&row.0));
-                for &(key, name, details) in quick.chain(extra) {
+                for key in picks {
+                    let &(_, name, details) = catalog.iter().find(|row| row.0 == key).unwrap();
                     let mut text = egui::text::LayoutJob::default();
                     text.append(
                         name,
@@ -489,28 +503,20 @@ fn render_speech_models(ui: &mut egui::Ui, choices: &mut dubbing::models::Choice
                         ui.close();
                     }
                 }
-            }).response.on_hover_text(format!("{}\n{}",title.1,title.2));
+            })
+            .response
+            .on_hover_text(tooltip);
     }
-    ui.spacing_mut().item_spacing=Vec2::new(12.,2.);
-    ui.columns(2,|cols|{
+    ui.spacing_mut().item_spacing = Vec2::new(12., 2.);
+    ui.columns(2, |cols| {
         cols[0].label(RichText::new("Provider").size(11.5).color(MUTED));
         provider(&mut cols[0]);
-        let ui=&mut cols[1];
-    pick(ui,"Speech",&mut choices.asr,Asr::MENU,Asr::PICKS,all);
+        pick(&mut cols[1], "Speech", &mut choices.asr, Asr::MENU, Asr::PICKS);
     });
     ui.add_space(3.);
     ui.columns(2, |cols| {
-        let ui = &mut cols[0];
-        pick(ui, "Translate", &mut choices.mt, Mt::MENU, Mt::PICKS, all);
-        let ui = &mut cols[1];
-        pick(
-            ui,
-            "Voice",
-            &mut choices.voice,
-            Voice::MENU,
-            Voice::PICKS,
-            all,
-        );
+        pick(&mut cols[0], "Translate", &mut choices.mt, Mt::MENU, Mt::PICKS);
+        pick(&mut cols[1], "Voice", &mut choices.voice, Voice::MENU, Voice::PICKS);
     });
 }
 
@@ -556,14 +562,23 @@ fn render_dubbing_settings_body(
     };
     if previous == Provider::Local {
         let before = settings.local;
-        render_speech_models(ui,&mut settings.local,model_list.all_models,|ui| provider_picker(ui, &mut settings.provider));
-        if previous != settings.provider || before != settings.local { *status=None; }
-        if previous != settings.provider {ui.ctx().request_repaint();return;}
+        render_speech_models(ui, &mut settings.local, |ui| {
+            provider_picker(ui, &mut settings.provider);
+        });
+        if previous != settings.provider || before != settings.local {
+            *status = None;
+        }
+        if previous != settings.provider {
+            ui.ctx().request_repaint();
+            return;
+        }
         ui.add_space(5.);
         ui.allocate_ui_with_layout(
             Vec2::new(ui.available_width(), 24.),
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
+                let spoken = (source != SOURCE_LANGUAGE_AUTO).then_some(source.as_str());
+                let issue = settings.local.validate(spoken, target).err();
                 let save = egui::Button::new(
                     RichText::new("Save")
                         .size(11.5)
@@ -571,19 +586,14 @@ fn render_dubbing_settings_body(
                         .color(Color32::from_rgb(24, 20, 8)),
                 )
                 .fill(GOLD)
-                .corner_radius(5.);
-                if ui.add_sized([86., 24.], save).clicked() {
+                .corner_radius(5.)
+                .min_size(Vec2::new(86., 24.));
+                if ui.add_enabled(issue.is_none(), save).clicked() {
                     *status = Some(match dubbing::save_translation_settings(settings) {
                         Ok(()) => "Saved".to_owned(),
                         Err(error) => error,
                     });
                 }
-                ui.checkbox(&mut model_list.all_models, "All models")
-                    .on_hover_text(
-                        "Show the full library, including Auto, Windows and earlier selections.",
-                    );
-                let spoken = (source != SOURCE_LANGUAGE_AUTO).then_some(source.as_str());
-                let issue = settings.local.validate(spoken, target).err();
                 let progress = dubbing::models::status();
                 let busy = dubbing::models::busy();
                 if busy {
@@ -605,13 +615,8 @@ fn render_dubbing_settings_body(
                     } else {
                         GOLD_BRIGHT
                     };
-                    let short = if issue.is_some() {
-                        "Check languages"
-                    } else {
-                        message
-                    };
                     ui.add(
-                        egui::Label::new(RichText::new(short).size(11.).color(color)).truncate(),
+                        egui::Label::new(RichText::new(message).size(11.).color(color)).truncate(),
                     )
                     .on_hover_text(message);
                 }
@@ -1530,8 +1535,6 @@ impl WallpaperIntervalUnit {
 #[cfg(windows)]
 #[derive(Default)]
 struct TranslationModelList {
-    all_models: bool,
-    test: Option<(dubbing::TranslationSettings, Receiver<Result<String, String>>)>,
     request: Option<dubbing::ModelListRequest>,
     refresh_at: Option<Instant>,
     pending: Option<Receiver<Result<Vec<String>, dubbing::ModelListError>>>,
@@ -1701,9 +1704,10 @@ fn title_texture(bytes: &[u8], side: usize) -> egui::ColorImage {
 }
 
 fn icon_bounds(painter: &egui::Painter, center: egui::Pos2, points: f32) -> egui::Rect {
+    use egui::emath::GuiRounding;
     let scale = painter.ctx().pixels_per_point();
     let size = Vec2::splat(icon_pixels(points, scale) as f32 / scale);
-    egui::Rect::from_min_size(painter.round_pos_to_pixels(center - size * 0.5), size)
+    egui::Rect::from_min_size((center - size * 0.5).round_to_pixels(scale), size)
 }
 
 #[test]
@@ -1891,8 +1895,39 @@ enum UpdateWorkerEvent {
 }
 
 #[cfg(windows)]
+#[derive(Clone, Copy)]
+enum VolumeRequest {
+    Set(u16),
+    Toggle { restore: Option<u16> },
+    Keys { base: u16, delta: i32 },
+}
+
+#[cfg(windows)]
+impl VolumeRequest {
+    // Keep a pending DSP request separate from a write to the Windows endpoint.
+    // Switching the feature on or off must never move the device slider or unmute it.
+    fn resolve(self, virtual_output: bool, raw: u16, muted: bool) -> (u16, Option<u16>) {
+        let actual = effective_system_volume(raw, muted);
+        let target = match self {
+            Self::Toggle { restore } => {
+                let selected = restore
+                    .filter(|&v| virtual_output && actual == 100 && v > 100)
+                    .unwrap_or(actual);
+                return (selected, None);
+            }
+            Self::Keys { base, delta } if virtual_output => {
+                volume_from_key_delta(if muted { 0 } else { base }, delta)
+            }
+            Self::Keys { delta, .. } => volume_from_key_delta(actual, delta).min(100),
+            Self::Set(value) => value,
+        };
+        (target, (virtual_output || target <= 100).then_some(target.min(100)))
+    }
+}
+
+#[cfg(windows)]
 enum AudioCommand {
-    SetVolume { seq: u64, volume_percent: u16 },
+    SetVolume { seq: u64, request: VolumeRequest },
     SetAmpEnabled(bool),
     Shutdown,
 }
@@ -1999,10 +2034,25 @@ impl VolumeToolsApp {
             ),
         };
         #[cfg(windows)]
-        let initial_volume = if initial_muted {
-            0
+        let routing_enabled = load_app_switch("EngineEnabled", true);
+        #[cfg(windows)]
+        let volume_card_enabled = load_app_switch("VolumeFeatureEnabled", true);
+        #[cfg(windows)]
+        let initial_volume = if !has_adopted_device || system_initial_volume == 0
+            || !routing_enabled || !volume_card_enabled
+        {
+            system_initial_volume
         } else {
-            load_saved_volume(system_initial_volume)
+            let saved = load_saved_volume(system_initial_volume);
+            // A physical default can be a temporary handoff. Keep the requested
+            // boost if the virtual endpoint exists or the inventory is unavailable.
+            if saved > 100 && volume_tools_router::enumerate_render_endpoints()
+                .is_ok_and(|devices| !devices.iter().any(|d| d.is_virtual))
+            {
+                system_initial_volume
+            } else {
+                saved
+            }
         };
         #[cfg(not(windows))]
         let initial_volume = INITIAL_PREVIEW_VOLUME_PERCENT;
@@ -2012,7 +2062,7 @@ impl VolumeToolsApp {
         let shared_volume = Arc::new(hotkeys::SharedVolumeState::new(
             has_adopted_device,
             initial_muted,
-            initial_volume,
+            system_initial_volume,
         ));
         #[cfg(windows)]
         let (audio_event_tx, audio_rx, audio_worker) = spawn_audio_worker(
@@ -2033,12 +2083,10 @@ impl VolumeToolsApp {
             });
         }
         #[cfg(windows)]
-        let routing_enabled = load_app_switch("EngineEnabled", true);
-        #[cfg(windows)]
         let (hotkey_controller, hotkey_error) = {
             match hotkeys::HotkeyController::start(
                 Arc::clone(&shared_volume),
-                routing_enabled,
+                routing_enabled && volume_card_enabled,
             ) {
                 Ok(controller) => (Some(controller), None),
                 Err(error) => (None, Some(error)),
@@ -2159,7 +2207,7 @@ impl VolumeToolsApp {
         Self {
             volume_percent: initial_volume,
             #[cfg(windows)]
-            volume_card_enabled: load_app_switch("VolumeFeatureEnabled", true),
+            volume_card_enabled,
             #[cfg(not(windows))]
             volume_card_enabled: true,
             #[cfg(windows)]
@@ -2336,6 +2384,10 @@ impl VolumeToolsApp {
     }
 
     fn set_volume(&mut self, volume_percent: u16) {
+        // Losing focus on the numeric editor can coincide with disabling Volume.
+        if !self.volume_card_enabled {
+            return;
+        }
         let volume_percent = volume_percent.min(EASTER_EGG_MAX_VOLUME_PERCENT);
         #[cfg(windows)]
         if volume_percent > 100 && !self.routing_enabled {
@@ -2347,20 +2399,22 @@ impl VolumeToolsApp {
         #[cfg(windows)]
         {
             let _ = save_volume_setting(volume_percent);
-            let seq = self.shared_volume.next_seq();
-            self.latest_sent_seq = seq;
             if volume_percent < 100
                 && let Some(controller) = &self.hotkey_controller
             {
                 controller.hide_osd();
             }
-            let _ = self
-                .audio_event_tx
-                .send(WorkerEvent::UserCommand(AudioCommand::SetVolume {
-                    seq,
-                    volume_percent,
-                }));
+            self.queue_volume_request(VolumeRequest::Set(volume_percent));
         }
+    }
+
+    #[cfg(windows)]
+    fn queue_volume_request(&mut self, request: VolumeRequest) {
+        let seq = self.shared_volume.next_seq();
+        self.latest_sent_seq = seq;
+        let _ = self.audio_event_tx.send(WorkerEvent::UserCommand(
+            AudioCommand::SetVolume { seq, request },
+        ));
     }
 
     fn apply_eq(&self) {
@@ -2379,7 +2433,7 @@ impl VolumeToolsApp {
         if save_app_switch("EngineEnabled", enabled).is_ok() {
             self.routing_enabled = enabled;
             if let Some(controller) = &self.hotkey_controller {
-                controller.set_volume_key_capture(enabled);
+                controller.set_volume_key_capture(enabled && self.volume_card_enabled);
             }
             if enabled {
                 engines::AUDIO_ENGINE.start();
@@ -2548,8 +2602,8 @@ impl VolumeToolsApp {
     #[cfg(windows)]
     fn drain_audio_updates(&mut self) {
         while let Ok(status) = self.audio_rx.try_recv() {
-            self.audio_error = status.error;
             if status.seq >= self.latest_sent_seq {
+                self.audio_error = status.error;
                 self.latest_sent_seq = status.seq;
                 if let Some(volume) = status.volume_percent {
                     self.apply_worker_volume(volume);
@@ -3524,7 +3578,7 @@ impl VolumeToolsApp {
                                             #[cfg(windows)]
                                             {
                                                 save_source_language(&self.source_language);
-                                                self.reset_translation_test();
+                                                self.translator_settings_status = None;
                                             }
                                         }
 
@@ -3575,7 +3629,7 @@ impl VolumeToolsApp {
                                             #[cfg(windows)]
                                             {
                                                 save_target_language(&self.target_language);
-                                                self.reset_translation_test();
+                                                self.translator_settings_status = None;
                                             }
                                         }
 
@@ -3602,7 +3656,7 @@ impl VolumeToolsApp {
                                                     &mut self.mask_percent,
                                                     "Duck",
                                                     VerticalSliderKind::Percent100,
-                                                    Some("Dubbing voice volume: Auto or 25%–200%. The clean limit prevents clipping and crackle. Double-click for Auto."),
+                                                    Some("Duck lowers the original audio during dubbed speech. Auto uses 100%. Double-click for Auto."),
                                                 ) {
                                                     #[cfg(windows)]
                                                     dubbing::save_mask_percent(self.mask_percent);
@@ -3615,7 +3669,7 @@ impl VolumeToolsApp {
                                                     &mut self.speech_speed_percent,
                                                     "Speed",
                                                     VerticalSliderKind::Speed,
-                                                    Some("Speech speed: Auto or ±100%. Synchronizes translated audio with video lips. Double-click for Auto."),
+                                                    Some("Set speech speed from 0.75× to 2.00×. Auto speeds up to 1.28× when speech falls behind. Double-click for Auto."),
                                                 ) {
                                                     #[cfg(windows)]
                                                     dubbing::save_speech_speed_percent(self.speech_speed_percent);
@@ -3663,7 +3717,7 @@ impl VolumeToolsApp {
                     ui.add_enabled(false, egui::Button::new("Update · Store"));
                 } else if feature_switch(ui, "Update", self.automatic_updates_enabled)
                     .on_hover_text(
-                        "Update the app and download all local dubbing models (over 30 GB)",
+                        "Update the app and download the listed dubbing models and saved selections (several GB)",
                     )
                     .clicked()
                 {
@@ -3706,14 +3760,16 @@ impl VolumeToolsApp {
                         self.volume_card_enabled = enabled;
                         if enabled && !self.routing_enabled {
                             self.set_routing_enabled(true);
+                        } else if let Some(controller) = &self.hotkey_controller {
+                            controller.set_volume_key_capture(self.routing_enabled && enabled);
                         }
                         if !enabled {
                             self.saved_boost_volume = self.volume_percent;
-                            if self.volume_percent > 100 {
-                                self.set_volume(100);
-                            }
-                        } else if self.saved_boost_volume > 100 && self.volume_percent == 100 {
-                            self.set_volume(self.saved_boost_volume);
+                            self.queue_volume_request(VolumeRequest::Toggle { restore: None });
+                        } else if self.saved_boost_volume > 100 && self.volume_percent >= 100 {
+                            self.queue_volume_request(VolumeRequest::Toggle {
+                                restore: Some(self.saved_boost_volume),
+                            });
                         }
                     }
                 }
@@ -4179,20 +4235,6 @@ impl VolumeToolsApp {
     }
 
     #[cfg(windows)]
-    fn reset_translation_test(&mut self) {
-        self.translation_model_list.test = None;
-        self.translator_settings_status = None;
-        let cfg = dubbing::get_translation_settings();
-        if cfg.provider == dubbing::TranslationProvider::Local {
-            let source = (self.source_language != SOURCE_LANGUAGE_AUTO)
-                .then_some(self.source_language.as_str());
-            if let Err(error) = cfg.local.validate(source, &self.target_language) {
-                self.translator_settings_status = Some(error);
-            }
-        }
-    }
-
-    #[cfg(windows)]
     fn render_dubbing_settings(&mut self, ui: &mut egui::Ui) {
         render_dubbing_settings_body(
             ui,
@@ -4373,7 +4415,30 @@ impl VolumeToolsApp {
                         }
 
                         let warning_rect = warning_box_rect(row_rect, value.rect.right());
-                        show_hearing_warning(ui, warning_rect);
+                        #[cfg(windows)]
+                        let pending = (self.volume_percent > 100
+                            && (!volume_tools_router::route_running() || self.audio_error.is_some()))
+                            .then(|| {
+                                let reason = if !volume_tools_router::route_running() {
+                                    volume_tools_router::route_diagnostic()
+                                } else {
+                                    "Waiting for audio controls".to_owned()
+                                };
+                                let level = self.shared_volume.volume_percent.load(Ordering::Acquire);
+                                let actual = if !self.shared_volume.endpoint_ready.load(Ordering::Acquire) {
+                                    "No Windows output".to_owned()
+                                } else if self.shared_volume.muted.load(Ordering::Acquire) {
+                                    "Windows muted".to_owned()
+                                } else if level <= 100 {
+                                    format!("Windows {level}%")
+                                } else {
+                                    "Waiting for Windows".to_owned()
+                                };
+                                (reason, format!("Requested {}%  ·  {actual}", self.volume_percent))
+                            });
+                        #[cfg(not(windows))]
+                        let pending = None;
+                        show_volume_notice(ui, warning_rect, pending);
                     },
                 );
 
@@ -6688,7 +6753,7 @@ fn run_audio_worker(
     let mut cached_audiophile: Option<u32> = None;
     let mut audiophile_dirty = false;
     loop {
-        let mut pending_command: Option<(u64, u16)> = None;
+        let mut pending_command: Option<(u64, VolumeRequest)> = None;
         let mut pending_notify: Option<(u16, bool)> = None;
         let mut pending_endpoint_reset: Option<bool> = None;
         let first_event = match event_rx.recv_timeout(POLL_INTERVAL) {
@@ -6745,12 +6810,9 @@ fn run_audio_worker(
                     cached_audiophile = Some(packed);
                     audiophile_dirty = true;
                 }
-                WorkerEvent::UserCommand(AudioCommand::SetVolume {
-                    seq,
-                    volume_percent,
-                }) => {
+                WorkerEvent::UserCommand(AudioCommand::SetVolume { seq, request }) => {
                     if pending_command.is_none_or(|(prev_seq, _)| seq >= prev_seq) {
-                        pending_command = Some((seq, volume_percent));
+                        pending_command = Some((seq, request));
                     }
                 }
                 WorkerEvent::UserCommand(AudioCommand::SetAmpEnabled(enabled)) => {
@@ -6780,26 +6842,20 @@ fn run_audio_worker(
         // report a volume-up key through its scalar callback. The hotkey thread queues the actual
         // key direction; consume it here through the same serialized command path as UI changes.
         let volume_key_delta = shared_volume.take_volume_key_delta();
-        if volume_key_delta != 0 {
-            // Endpoint hand-off and UI updates can already leave one command pending. Never drop a
-            // real volume-key press just because that synchronization command has not completed;
-            // apply the key step to the newest requested value and let the normal serialized path
-            // send the resulting gain to the DSP.
-            let base_volume = pending_command
-                .map(|(_, volume_percent)| volume_percent)
-                .unwrap_or(if last_muted { 0 } else { desired_volume });
-            let virtual_output = system_audio.as_ref().is_some_and(audio::SystemAudio::is_virtual_output);
-            let next = if virtual_output {
-                volume_from_key_delta(base_volume, volume_key_delta)
-            } else {
-                // A direct physical endpoint has no software boost. Keep Fn
-                // responsive at its real level even after a driver disconnect.
-                let actual = system_audio.as_ref().and_then(|audio| audio.state().ok())
-                    .map(|(v, muted)| effective_system_volume(v, muted))
-                    .unwrap_or(base_volume.min(100));
-                volume_from_key_delta(actual, volume_key_delta).min(100)
+        if volume_key_delta != 0
+            && !matches!(pending_command, Some((_, VolumeRequest::Toggle { restore: None })))
+        {
+            // The default may have changed in this batch. Apply keys only after
+            // reattaching below, so a stale virtual level cannot raise a new device.
+            let base = match pending_command {
+                Some((_, VolumeRequest::Set(value))) => value,
+                Some((_, VolumeRequest::Toggle { restore: Some(value) })) => value,
+                _ => desired_volume,
             };
-            pending_command = Some((shared_volume.next_seq(), next));
+            pending_command = Some((shared_volume.next_seq(), VolumeRequest::Keys {
+                base,
+                delta: volume_key_delta,
+            }));
         }
 
         // A router default-device notification can arrive in the same batch as a slider click.
@@ -6919,17 +6975,17 @@ fn run_audio_worker(
                                 amp_enabled,
                                 None,
                             ));
-                            if virtual_endpoint
-                                && next_vol > 100
-                                && let Some(audio) = system_audio.as_ref()
-                            {
-                                let _ = audio.set_volume_percent(100);
-                            }
+                            let error = mirror_virtual_level(audio, virtual_endpoint, next_vol, raw_vol, muted);
                             last_muted = muted;
-                            shared_volume.set_endpoint_state(true, muted, next_vol);
-                            if changed || reporter.last_error.is_some() {
+                            let shown = if virtual_endpoint {
+                                next_vol
+                            } else {
+                                effective_system_volume(raw_vol, muted)
+                            };
+                            shared_volume.set_endpoint_state(true, muted, shown);
+                            if changed || reporter.last_error != error {
                                 let seq = shared_volume.next_seq();
-                                reporter.send(seq, Some(next_vol), None);
+                                reporter.send(seq, Some(next_vol), error);
                             }
                         } else if reporter.last_error.is_some() {
                             reporter.sync_error(shared_volume.current_seq(), None);
@@ -6947,8 +7003,12 @@ fn run_audio_worker(
             continue;
         }
 
-        if let Some((seq, volume_percent)) = pending_command {
-            desired_volume = volume_percent;
+        if let Some((seq, request)) = pending_command {
+            desired_volume = match request {
+                VolumeRequest::Set(value) => value,
+                VolumeRequest::Toggle { .. } => desired_volume.min(100),
+                VolumeRequest::Keys { .. } => desired_volume,
+            };
             has_adopted_device = true;
 
             let still_current = system_audio
@@ -6959,10 +7019,9 @@ fn run_audio_worker(
                     attach_endpoint(&notify_tx, &mut callback_reg, &mut system_audio)
             {
                 current_endpoint_id = None;
-                last_muted = false;
-                shared_volume.set_endpoint_state(false, false, volume_percent);
+                shared_volume.set_endpoint_state(false, last_muted, desired_volume);
                 let _ = engine_control.set_boost(0);
-                reporter.send(seq, None, Some(error));
+                reporter.send(seq, Some(desired_volume), Some(error));
                 continue;
             }
 
@@ -6972,6 +7031,17 @@ fn run_audio_worker(
             current_endpoint_id = Some(audio.endpoint_id().to_owned());
 
             let route_active = audio.is_virtual_output();
+            let (raw_vol, muted) = match audio.state() {
+                Ok(state) => state,
+                Err(error) => {
+                    shared_volume.set_endpoint_state(false, last_muted, desired_volume);
+                    let _ = engine_control.set_boost(0);
+                    reporter.send(seq, Some(desired_volume), Some(error));
+                    continue;
+                }
+            };
+            let (volume_percent, write_endpoint) = request.resolve(route_active, raw_vol, muted);
+            desired_volume = volume_percent;
             // Publish the requested gain before checking whether the virtual endpoint has finished
             // becoming the default. Endpoint hand-off is asynchronous: rejecting a 1000% click
             // during that short window used to read the physical device's 100% and permanently
@@ -6983,10 +7053,8 @@ fn run_audio_worker(
                 None,
             ));
             if volume_percent > 100 && !route_active {
-                let actual_muted = audio.state().map(|(_, muted)| muted).unwrap_or(false);
-                last_muted = actual_muted;
-                desired_volume = volume_percent;
-                shared_volume.set_endpoint_state(true, actual_muted, volume_percent);
+                last_muted = muted;
+                shared_volume.set_endpoint_state(true, muted, effective_system_volume(raw_vol, muted));
                 reporter.send(
                     seq,
                     Some(volume_percent),
@@ -6994,17 +7062,14 @@ fn run_audio_worker(
                 );
                 continue;
             }
-            if volume_percent > 100
-                && let Err(error) = boost_result
-            {
+            let boost_error = if route_active { boost_result.err() } else { None };
+            if volume_percent > 100 && boost_error.is_some() {
                 // Keep the requested value visible while the engine/control mapping is coming up.
                 // A later endpoint notification or route start will retry the same gain; do not
                 // replace it with the physical endpoint's unrelated 0..100% scalar.
-                let actual_muted = audio.state().map(|(_, muted)| muted).unwrap_or(false);
-                desired_volume = volume_percent;
-                last_muted = actual_muted;
-                shared_volume.set_endpoint_state(true, actual_muted, volume_percent);
-                reporter.send(seq, Some(volume_percent), Some(error));
+                last_muted = muted;
+                shared_volume.set_endpoint_state(true, muted, effective_system_volume(raw_vol, muted));
+                reporter.send(seq, Some(volume_percent), boost_error);
                 continue;
             }
 
@@ -7012,23 +7077,30 @@ fn run_audio_worker(
             // volume, so the endpoint never attenuates the routed audio; the DSP applies the
             // complete 0..N% curve. Mirror the requested level onto the endpoint so the Windows
             // flyout shows the same number and Fn keys step from it (boost pins at 100).
-            let endpoint_percent = volume_percent.min(100);
-            if let Err(error) = audio.set_volume_percent(endpoint_percent) {
-                reporter.send(seq, None, Some(error));
+            if let Some(endpoint_percent) = write_endpoint
+                && let Err(error) = audio.set_volume_percent(endpoint_percent)
+            {
+                let (raw, muted) = audio.state().unwrap_or((raw_vol, muted));
+                // Even when Windows refuses a mute, keep the virtual DSP silent.
+                let actual = if route_active && volume_percent == 0 {
+                    0
+                } else {
+                    effective_system_volume(raw, muted)
+                };
+                desired_volume = actual;
+                last_muted = muted;
+                let _ = engine_control.set_boost(actual);
+                shared_volume.set_endpoint_state(true, muted, actual);
+                let _ = save_volume_setting(actual);
+                reporter.send(seq, Some(actual), Some(error));
                 continue;
             }
-            if volume_key_delta != 0 {
+            if !matches!(request, VolumeRequest::Set(_)) {
                 let _ = save_volume_setting(volume_percent);
             }
-            last_muted = volume_percent == 0;
-            desired_volume = volume_percent;
+            last_muted = if write_endpoint.is_some() { volume_percent == 0 } else { muted };
             shared_volume.set_endpoint_state(true, last_muted, volume_percent);
-            let next_error = if volume_percent > 100 {
-                boost_result.err()
-            } else {
-                None
-            };
-            reporter.send(seq, Some(volume_percent), next_error);
+            reporter.send(seq, Some(volume_percent), boost_error);
             continue;
         }
 
@@ -7082,12 +7154,15 @@ fn run_audio_worker(
                             amp_enabled,
                             None,
                         ));
-                        if virtual_endpoint && adopted > 100 {
-                            let _ = audio.set_volume_percent(100);
-                        }
-                        shared_volume.set_endpoint_state(true, muted, adopted);
+                        let error = mirror_virtual_level(audio, virtual_endpoint, adopted, raw_vol, muted);
+                        let shown = if virtual_endpoint {
+                            adopted
+                        } else {
+                            effective_system_volume(raw_vol, muted)
+                        };
+                        shared_volume.set_endpoint_state(true, muted, shown);
                         let seq = shared_volume.next_seq();
-                        reporter.send(seq, Some(adopted), None);
+                        reporter.send(seq, Some(adopted), error);
                     }
                     Err(error) => {
                         reporter.send_error_if_changed(shared_volume.current_seq(), error);
@@ -7121,18 +7196,28 @@ fn run_audio_worker(
             // On startup adopt the displayed value as the DSP gain, then mirror it onto the
             // endpoint (boost pins at 100) so the Windows slider and Fn keys start from the
             // user's actual level instead of a stale value.
-            let _ = engine_control.set_boost(dsp_boost_percent_with_cap(
+            if let Err(error) = engine_control.set_boost(dsp_boost_percent_with_cap(
                 desired_volume,
                 amp_enabled,
                 None,
-            ));
-            if desired_volume > 0 && !muted && raw_vol != desired_volume.min(100) {
-                let _ = audio.set_volume_percent(desired_volume.min(100));
+            )) {
+                reporter.send_error_if_changed(shared_volume.current_seq(), error);
+                continue;
+            }
+            if let Some(error) = mirror_virtual_level(audio, true, desired_volume, raw_vol, muted) {
+                reporter.send_error_if_changed(shared_volume.current_seq(), error);
+                continue;
+            }
+            if desired_volume > 0 && raw_vol != desired_volume.min(100) {
                 continue;
             }
         }
 
         let system_effective = effective_system_volume(raw_vol, muted);
+        if !virtual_endpoint && desired_volume > 100 {
+            // A pending boost must not hide later changes in Windows' mixer.
+            shared_volume.set_endpoint_state(true, muted, system_effective);
+        }
         let external = external_volume_change(
             desired_volume,
             system_effective,
@@ -7157,16 +7242,30 @@ fn run_audio_worker(
                 ));
             }
             shared_volume.set_endpoint_state(true, muted, next_volume);
-            if virtual_endpoint && next_volume > 0 && raw_vol != next_volume.min(100) {
-                let _ = audio.set_volume_percent(next_volume.min(100));
-            }
+            let error = mirror_virtual_level(audio, virtual_endpoint, next_volume, raw_vol, muted);
             let seq = shared_volume.next_seq();
-            reporter.send(seq, Some(next_volume), None);
-        } else if reporter.last_error.as_deref() != Some(BOOST_ROUTE_ERROR)
-            && reporter.last_error.is_some()
+            reporter.send(seq, Some(next_volume), error);
+        } else if reporter.last_error.is_some()
+            && (virtual_endpoint || reporter.last_error.as_deref() != Some(BOOST_ROUTE_ERROR))
         {
             reporter.sync_error(shared_volume.current_seq(), None);
         }
+    }
+}
+
+#[cfg(windows)]
+fn mirror_virtual_level(
+    audio: &audio::SystemAudio,
+    virtual_endpoint: bool,
+    requested: u16,
+    raw: u16,
+    muted: bool,
+) -> Option<String> {
+    let level = requested.min(100);
+    if virtual_endpoint && !muted && level > 0 && raw != level {
+        audio.mirror_volume_percent(level).err()
+    } else {
+        None
     }
 }
 
@@ -8073,8 +8172,14 @@ const HEARING_WARNING: [&str; 3] = [
     "risk; no liability is accepted.",
 ];
 
-// This card is static. Live peak data belongs to the meter in Amp settings.
-fn show_hearing_warning(ui: &egui::Ui, rect: egui::Rect) {
+fn show_volume_notice(ui: &egui::Ui, rect: egui::Rect, pending: Option<(String, String)>) {
+    let (title, lines) = match pending.as_ref() {
+        Some((reason, levels)) => (
+            "BOOST INACTIVE",
+            [reason.as_str(), levels.as_str(), "Keep device volume low before retrying."],
+        ),
+        None => ("DANGER", HEARING_WARNING),
+    };
     let painter = ui.painter();
     painter.rect(
         rect,
@@ -8087,14 +8192,14 @@ fn show_hearing_warning(ui: &egui::Ui, rect: egui::Rect) {
     painter.text(
         center(0.14),
         egui::Align2::CENTER_CENTER,
-        "DANGER",
+        title,
         egui::FontId::new(11.0, ui_bold_font_family()),
         GOLD_BRIGHT,
     );
     let width = (rect.width() - 16.0).max(1.0);
     let color = Color32::from_rgb(237, 237, 237);
     for size in [10.5_f32, 10.0, 9.5, 9.0, 8.5, 8.0] {
-        let lines = HEARING_WARNING.map(|line| {
+        let lines = lines.map(|line| {
             painter.layout_no_wrap(line.to_owned(), egui::FontId::proportional(size), color)
         });
         if size > 8.0 && lines.iter().any(|line| line.size().x > width) {
@@ -8786,6 +8891,40 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn volume_toggle_never_writes_to_a_physical_endpoint_or_unmutes() {
+        let off = VolumeRequest::Toggle { restore: None };
+        let on = VolumeRequest::Toggle { restore: Some(800) };
+        for toggle in [off, on] {
+            for raw in [0, 23, 99, 100] {
+                assert_eq!(toggle.resolve(false, raw, false), (raw, None));
+                assert_eq!(toggle.resolve(false, raw, true), (0, None));
+                assert_eq!(toggle.resolve(true, raw, true), (0, None));
+            }
+        }
+        assert_eq!(off.resolve(true, 100, false), (100, None));
+        assert_eq!(on.resolve(true, 100, false), (800, None));
+        assert_eq!(on.resolve(true, 37, false), (37, None));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pending_boost_and_keys_follow_the_current_output() {
+        let pending = VolumeRequest::Set(800);
+        assert_eq!(pending.resolve(false, 22, false), (800, None));
+        assert_eq!(pending.resolve(false, 22, true), (800, None));
+        assert_eq!(pending.resolve(true, 22, false), (800, Some(100)));
+        let down = VolumeRequest::Keys { base: 800, delta: -1 };
+        let up = VolumeRequest::Keys { base: 800, delta: 1 };
+        assert_eq!(down.resolve(true, 100, false), (775, Some(100)));
+        assert_eq!(down.resolve(false, 22, false), (20, Some(20)));
+        assert_eq!(up.resolve(false, 22, false), (24, Some(24)));
+        assert_eq!(up.resolve(false, 100, false), (100, Some(100)));
+        assert_eq!(up.resolve(false, 100, true), (2, Some(2)));
+        assert_eq!(up.resolve(true, 100, true), (2, Some(2)));
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn volume_keys_cross_unity_and_step_boost_both_directions() {
         assert_eq!(volume_from_key_delta(98, 2), 125);
         assert_eq!(volume_from_key_delta(125, -2), 98);
@@ -9088,26 +9227,36 @@ mod tests {
     }
 
     #[test]
-    fn warning_only_shows_the_fixed_danger_message() {
+    fn volume_notice_fits_and_distinguishes_pending_gain_from_windows_volume() {
         let ctx = egui::Context::default();
         install_ui_font(&ctx);
         for (width, height) in [(216.0, 80.0), (248.0, 88.0), (280.0, 92.0)] {
             let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(width, height));
-            let output = ctx.run(Default::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| show_hearing_warning(ui, rect));
-            });
-            let mut labels = Vec::new();
-            for shape in output.shapes {
-                if let egui::Shape::Text(t) = shape.shape {
-                    let bounds = t.visual_bounding_rect();
-                    assert!(rect.expand(1.0).contains_rect(bounds), "{}", t.galley.text());
-                    assert!((bounds.center().x - rect.center().x).abs() < 2.0);
-                    labels.push(t.galley.text().to_owned());
+            for pending in [false, true] {
+                let output = ctx.run(Default::default(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| show_volume_notice(ui, rect,
+                        pending.then(|| ("Driver signature blocked (Code 52)".into(),
+                            "Requested 1000%  ·  Windows 37%".into()))));
+                });
+                let mut labels = Vec::new();
+                for shape in output.shapes {
+                    if let egui::Shape::Text(t) = shape.shape {
+                        let bounds = t.visual_bounding_rect();
+                        assert!(rect.expand(1.0).contains_rect(bounds), "{}", t.galley.text());
+                        assert!((bounds.center().x - rect.center().x).abs() < 2.0);
+                        labels.push(t.galley.text().to_owned());
+                    }
                 }
+                assert_eq!(labels.len(), 4);
+                if pending {
+                    assert_eq!(labels[0], "BOOST INACTIVE");
+                    assert!(labels[1].contains("Code 52"));
+                    assert_eq!(labels[2], "Requested 1000%  ·  Windows 37%");
+                    continue;
+                }
+                assert_eq!(labels[0], "DANGER");
+                assert_eq!(labels[1..].join(" "), "Volumes above 100% can damage speakers, headphones, or hearing. Use at your own risk; no liability is accepted.");
             }
-            assert_eq!(labels.len(), 4);
-            assert_eq!(labels[0], "DANGER");
-            assert_eq!(labels[1..].join(" "), "Volumes above 100% can damage speakers, headphones, or hearing. Use at your own risk; no liability is accepted.");
         }
     }
 
@@ -9514,7 +9663,7 @@ mod tests {
             "Power Gain text must be removed"
         );
 
-        assert!(texts.iter().any(|(t, _, _)| t.contains("Restoration") && t.contains("Peak protection")));
+        assert!(texts.iter().any(|(t, _, _)| t == "Pending · Restoration · Peak protection"));
         assert!(texts.iter().any(|(t, _, _)| t.contains("100000.00") && t.contains("+100.0 dB digital")));
         let bypass_texts = collect_texts(&bypass_output.shapes);
         for removed in ["Restore", "Testing", "A/B", "R128", "2×"] {
@@ -9598,7 +9747,7 @@ mod tests {
                 )),
                 ..Default::default()
             };
-            let _ = ctx.run(raw, |ctx| {
+            let output = ctx.run(raw, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let mut card=ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
                         ui.cursor().min,Vec2::new(inner_width,inner_height))));
@@ -9628,6 +9777,16 @@ mod tests {
                     used_height = ui.cursor().top() - top;
                 });
             });
+            if provider == dubbing::TranslationProvider::Local {
+                let labels: Vec<_> = output.shapes.iter().filter_map(|item| match &item.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text()),
+                    _ => None,
+                }).collect();
+                for label in ["Provider", "Speech", "Translate", "Voice", "Save"] {
+                    assert!(labels.contains(&label), "Missing {label} in {labels:?}");
+                }
+                assert!(!labels.contains(&"All models"));
+            }
             assert!(
                 used_height <= inner_height,
                 "{provider:?} Display & Dubbing contents ({used_height:.1} px) exceeded 240px card inner height ({inner_height:.1} px)"

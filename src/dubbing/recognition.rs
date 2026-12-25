@@ -157,6 +157,7 @@ impl Recognizer {
         let Some(range) = speech_bounds(self.vad.probabilities(), audio.len()) else {
             return Ok(None);
         };
+        let original = &pcm[range.clone()];
         let audio = &audio[range];
         self.try_gpu();
         if let Some(worker) = &self.qwen {
@@ -188,7 +189,10 @@ impl Recognizer {
                     return Err(format!("Unsupported spoken language: {source}"));
                 }
                 let stream = engine.create_stream();
-                stream.accept_waveform(16_000, audio);
+                // VAD benefits from fast leveling. The recognizer needs the
+                // original consonant/vowel balance and context at both edges.
+                let utterance = offline_utterance(original);
+                stream.accept_waveform(16_000, &utterance);
                 engine.decode(&stream);
                 let result = stream.get_result().ok_or("Speech recognition failed")?;
                 let text = result.text.trim();
@@ -329,6 +333,34 @@ fn rejects_noise_but_keeps_spoken_dialogue() {
     ] {
         assert!(!noise(s));
     }
+}
+
+// At 16 kHz, add 100 ms before and 300 ms after speech for offline decoding.
+fn offline_utterance(samples: &[f32]) -> Vec<f32> {
+    const PRE: usize = 1600;
+    const POST: usize = 4800;
+    let mut utterance = vec![0.; PRE + samples.len() + POST];
+    let signal = &mut utterance[PRE..PRE + samples.len()];
+    let mut peak = 0.0_f32;
+    for (out, &x) in signal.iter_mut().zip(samples) {
+        *out = if x.is_finite() { x } else { 0. };
+        peak = peak.max(out.abs());
+    }
+    let gain = (0.85 / peak.max(f32::MIN_POSITIVE)).min(400.);
+    for x in signal {
+        *x *= gain;
+    }
+    utterance
+}
+
+#[test]
+fn offline_speech_context_preserves_syllable_levels_and_boundaries() {
+    let utterance = offline_utterance(&[0.001, 0.01, f32::NAN, -0.8]);
+    assert!(utterance[..1600].iter().all(|&x| x == 0.));
+    assert!((utterance[1600] * 10. - utterance[1601]).abs() < 1e-6);
+    assert_eq!(utterance[1602], 0.);
+    assert!((utterance[1603] + 0.85).abs() < 1e-6);
+    assert_eq!(utterance[1604..], [0.; 4800]);
 }
 
 // Preserve soft consonants and the full gap between words. Skip only outer noise.

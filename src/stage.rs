@@ -305,49 +305,6 @@ pub const STAGE_CHANNEL_PRESETS: [&str; 19] = [
     "Ambience",
 ];
 
-fn channel_info(name: &str) -> (&str, &'static str) {
-    let desc = match name {
-        "Vocal" | "Lead Vocal" | "Backing Vocal" => {
-            "Place vocals on the stage using the band around 800 Hz."
-        }
-        "Dialogue" => "Place dialogue front and center for clear, close speech.",
-        "Drums" => {
-            "Move the kick below 150 Hz and cymbals above 5.8 kHz together."
-        }
-        "Kick" => "Position the low end of the kick drum below 150 Hz.",
-        "Snare" => "Move the snare to place the backbeat on the stage.",
-        "Hi-Hat" => "Pan the hi-hat above 5.8 kHz to the left or right.",
-        "Cymbals" => "Position the bright highs of crash and ride cymbals above 5.8 kHz.",
-        "Percussion" => "Place percussion such as tambourines, bongos and shakers.",
-        "Bass Guitar" => "Move the bass line below 150 Hz.",
-        "Subwoofer" => "Place deep bass and low-frequency effects below 150 Hz.",
-        "Electric Guitar" => {
-            "Position the upper midrange of the electric guitar."
-        }
-        "Acoustic Guitar" => "Place the acoustic guitar on the stage.",
-        "Piano" => {
-            "Position piano and keyboard sounds around 2.6 kHz."
-        }
-        "Synthesizer" => "Place synth leads and pads on the stage.",
-        "Strings" => "Position the string section, including violins, violas and cellos.",
-        "Brass" => {
-            "Place brass accents from trumpets, horns and trombones."
-        }
-        "Surround Left" => "Position surround sound to the left of or behind the listener.",
-        "Surround Right" => "Position surround sound to the right of or behind the listener.",
-        "Ambience" => "Place background sounds and environmental effects.",
-        _ => "Drag this point to move the sound on the 3D stage.",
-    };
-    (
-        if name.is_empty() {
-            "Audio Source"
-        } else {
-            name
-        },
-        desc,
-    )
-}
-
 fn default_channel_position(name: &str) -> (f32, f32) {
     match name.to_ascii_lowercase().as_str() {
         "vocal" | "lead vocal" | "dialogue" => (0.0, -0.45),

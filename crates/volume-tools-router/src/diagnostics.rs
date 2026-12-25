@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 use volume_boss_dsp::pack_eq_state_3d;
 
 const FRAMES: usize = 480;
+// Same restoration switches and initial Voice, Detail and Air values as the app.
+const AMP_DEFAULTS: u32 = 1 | (1 << 4) | (1 << 5) | (28 << 9) | (22 << 16) | (20 << 23);
 // Private anonymous control block and meter. The diagnostic cannot change
 // production settings, replace the UI meter or write to the playback queue.
 struct Trial {
@@ -23,13 +25,19 @@ impl Trial {
     fn new(mode: usize) -> Result<Self, String> {
         let view = memmap2::MmapMut::map_anon(std::mem::size_of::<super::ControlBlock>())
             .map_err(|e| e.to_string())?;
+        let control = super::SharedControl { view };
+        if mode == 3 {
+            control.control().audiophile_params.store(
+                AMP_DEFAULTS, std::sync::atomic::Ordering::Relaxed,
+            );
+        }
         Ok(Self {
             dsp: RouterDsp::new(48000., 100, false),
             settings: (
-                if mode == 3 { 125 } else { 100 },
+                100,
                 pack_eq_state_3d(mode == 2, mode == 1, &[-4., -3., 4., 5., -3., -4.]),
             ),
-            control: super::SharedControl { view },
+            control,
             meter: Default::default(),
             capture: std::collections::VecDeque::with_capacity(FRAMES * 8),
             render: std::collections::VecDeque::with_capacity(FRAMES * 8),
@@ -240,6 +248,32 @@ fn no_positive_result_for_silence() {
         .flat_map(|i| [(0.13 * i as f32).sin() * 0.1, 0.])
         .collect();
     assert!(compare(&signal).is_ok());
+}
+
+#[test]
+fn protected_amp_toggle_preserves_continuity_on_a_sustained_tone() {
+    let mut trial = Trial::new(3).unwrap();
+    assert_eq!(trial.settings.0, 100);
+    let mut previous = 0.;
+    let mut worst = 0.0_f32;
+    for packet in 0..80 {
+        let enabled = packet % 20 < 10;
+        trial.control.control().audiophile_params.store(
+            if enabled { AMP_DEFAULTS } else { AMP_DEFAULTS & !1 },
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        let pcm: Vec<_> = (packet * FRAMES..(packet + 1) * FRAMES)
+            .flat_map(|i| [0.5 * (std::f64::consts::TAU * 93. * i as f64 / 48000.).sin() as f32; 2])
+            .collect();
+        for frame in trial.block(&pcm).unwrap().chunks_exact(2) {
+            worst = worst.max((frame[0] - previous).abs());
+            previous = frame[0];
+        }
+        if packet % 10 == 9 {
+            assert_eq!(trial.dsp.audiophile.is_enabled(), enabled);
+        }
+    }
+    assert!(worst < 0.02, "largest adjacent sample step {worst}");
 }
 
 #[test]

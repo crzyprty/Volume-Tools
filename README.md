@@ -18,11 +18,15 @@ System-wide boost, spatial processing and EQ need a functioning Volume Tools vir
 
 Live dubbing can capture other applications independently via Windows process loopback on supported systems. It excludes this process to avoid translating its own speech. Local mode stores selected models in `%LOCALAPPDATA%\Volume Tools\models`. Online translation sends recognized text to the chosen service. See [privacy information](assets/privacy.html).
 
-## Listening and dubbing in 1.3.11
+## Listening and dubbing in 1.3.12
+
+If the volume card shows **BOOST INACTIVE**, the requested gain above 100% is pending. The card reports the current Windows level and the reason. On a working route the Amp meter shows how much peak protection reduces gain. Turning Volume off leaves the physical output level and mute state alone.
 
 Open the 3D map gear for dialogue clarity, center level, relative head size, ear cues, independent headphone trims and the height mix. **Output** reports the endpoint format. **Check effects** compares the same Windows playback samples in memory. **Object test** plays a quiet moving sound. The optional Windows object path also works with the app’s own dubbed speech. Original game objects cannot be recovered from mixed PCM.
 
-**Display & Dubbing** offers ten provider modes. Choose **Local** and click the language pair to set the spoken and dubbed languages. Changes to languages apply immediately. **Save** checks model compatibility and queues missing downloads when updates are enabled. The quick menus have ten choices each. For English to Turkish, try Moonshine Tiny, M2M100 and Fahrettin. See the [model list and language constraints](docs/dublaj-1.3.11.md). **All models** restores access to the complete library. **Test** translates a fixed sample and may use the selected provider’s quota. See [tested choices, hardware results and blind listening instructions](docs/deneyler-1.3.10.md).
+**Display & Dubbing** offers ten provider modes. Choose **Local** for ten choices each under **Speech**, **Translate** and **Voice**. Older saved models remain active until replaced. The standard downloads total about 6.8 GB with Update enabled. Unpacking, older selections and fallback models can require more space. For English to Turkish, try Moonshine Tiny, M2M100 and Fahrettin. Set the source and target in the Dubbing card. Save checks language compatibility.
+
+**Duck** lowers the original audio during speech. **Speed** requests 0.75×–2.00× speech or automatically catches up to 1.28×. Double-click either slider to reset it to Auto. The player raises quiet lines by up to 6 dB and leaves headroom for the original soundtrack. Windows mixes these streams separately.
 
 ## Reproduce the build
 

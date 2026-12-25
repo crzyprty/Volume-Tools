@@ -221,7 +221,7 @@
             <h3 class="card-title">2.1 Local Speech Recognition &amp; Voice Activity Detection</h3>
             <div class="card-body">
                 <p>Audio captured for Live Dubbing (through Windows process loopback excluding Volume Tools, or an isolated virtual playback device) is processed locally on your device using <strong>Silero VAD</strong> and <strong>Qwen3-ASR or Whisper.cpp</strong> on your CPU or supported GPU. Live system audio is never uploaded to developer servers for transcription.</p>
-                <p>With Update enabled, Volume Tools checks the entire local dubbing library at startup and periodically, even when Dubbing is off. Missing or damaged files download from Hugging Face and GitHub. A full download exceeds 30 GB. Turn Update off to pause downloads.</p>
+                <p>Update checks the listed models and any older selection still in use, even when Dubbing is off. The standard set downloads about 6.8 GB from Hugging Face and GitHub. Unpacking, legacy models and speech recognition fallbacks may require more space. Turn Update off to pause downloads.</p>
             </div>
         </section>
 
@@ -230,8 +230,8 @@
             <div class="card-body">
                 <p>Only recognized text is sent over the network when translation or online speech synthesis is enabled:</p>
                 <ul>
-                    <li><strong>Local</strong> &mdash; In Display &amp; Dubbing, choose Local, pick Speech, Translate and Voice independently, then click Save. Choose Whisper or Qwen3-ASR for recognition, M2M100, Hy-MT3 or a direction-specific OPUS model for translation, and Windows voices or Supertonic for speech. For Turkish and Russian, choose Supertonic 3. Supertonic 2 supports English, Korean, Spanish, Portuguese and French. With Update enabled the app checks and downloads all local model packs from Hugging Face and GitHub into <code>%LOCALAPPDATA%\Volume Tools\models</code>. The installer includes the CPU inference runtime and Silero VAD. After setup, Local processes audio and text on your PC. Missing models are reported without switching to an online translator or voice service.</li>
-                    <li><strong>Quick choices</strong> &mdash; Local shows ten choices each for Speech, Translate and Voice. Select All models for Auto, Windows and the full library. OPUS requires the indicated language direction. Supertonic 3 offers five female and five male voice styles.</li>
+                    <li><strong>Local</strong> &mdash; In Display &amp; Dubbing, select Local and choose a speech recognizer, a translation model and a voice. Save checks language compatibility. For English to Turkish try Moonshine Tiny, M2M100 and Fahrettin. The installer includes the CPU runtime and Silero VAD. Models are stored in <code>%LOCALAPPDATA%\Volume Tools\models</code>. Local processes speech and text on your PC. If a model is missing, the app reports the problem and keeps the selected provider.</li>
+                    <li><strong>Model menus</strong> &mdash; Provider has ten options. Local offers ten choices each for Speech, Translate and Voice. Earlier saved choices stay active until you replace them. OPUS packages work in the indicated direction only.</li>
                     <li><strong>3D Custom Studio</strong> &mdash; Check effects compares two seconds of Windows playback in memory. Audio is discarded after analysis. Output reads the current format. Object test plays a quiet two-second moving tone. Windows Spatial Audio for dubbed speech is optional and falls back to regular playback if the object stream cannot open.</li>
                     <li><strong>Auto (online) translation:</strong> Sends only the recognized sentence text and language codes to the built-in public translation services (Google Translate web endpoint and MyMemory fallback). Audio data is never sent.</li>
                     <li><strong>Bring-Your-Own-Key (BYOK) Providers:</strong> If you select Google Cloud Translation, Google AI Studio (Gemini), DeepL, Microsoft Translator, OpenAI, Groq, Mistral, DeepSeek, or a Custom OpenAI-compatible URL, only the recognized sentence text and translation prompt are sent directly from your PC to that provider using your stored API key.</li>
@@ -345,11 +345,11 @@
             <h3 class="card-title">6.1 Volume Boost &amp; Amplifier Mode</h3>
             <div class="card-body">
                 <ul>
-                    <li><strong>Feature Switches:</strong> Below the title bar sit switches for <strong>Volume</strong>, <strong>3D Sound</strong>, <strong>Dubbing</strong>, and <strong>Equalizer</strong>. Turning <strong>Volume</strong> off reverts gain to 100% while remembering your previous boost percentage.</li>
+                    <li><strong>Volume switch</strong> &mdash; Turning Volume off removes the extra gain on the virtual output. The physical output keeps its current Windows volume and mute state.</li>
                     <li><strong>Volume Card:</strong> Drag the slider between <code>0%</code> and <code>1000%</code>, click preset buttons (<code>100%</code>, <code>200%</code>, <code>400%</code>, <code>600%</code>, <code>800%</code>, <code>1000%</code>), or click the numeric percentage to type an exact value (<code>Enter</code> applies, <code>Esc</code> cancels).</li>
                     <li><strong>Amp controls restoration.</strong> At 1000%, the digital gain target can reach +100 dB before linked peak protection, with Amp on or off. The target does not predict the loudness at your ears.</li>
-                    <li><strong>Reset Button:</strong> Resets volume to <code>100%</code>, clears temporary errors, and rebinds the router to your active physical output.</li>
-                    <li><strong>Hardware Volume Keys &amp; OSD:</strong> Keyboard <strong>Volume Up</strong> / <strong>Volume Down</strong> keys smoothly adjust Windows <code>0%–100%</code> and step through <code>100%–1000%</code> in <code>25%</code> increments with a top-right OSD overlay.</li>
+                    <li><strong>BOOST INACTIVE</strong> &mdash; The large number is a request. The card shows the Windows level separately when the router is unavailable. Check the Amp panel for the device and driver status. If the meter shows gain reduction, loud peaks are limiting the available boost.</li>
+                    <li><strong>Hardware volume keys</strong> &mdash; With Engine and Volume enabled, the keys adjust the physical Windows output up to 100%. The virtual output also supports 25-point steps above 100%.</li>
                 </ul>
             </div>
         </section>
@@ -384,8 +384,8 @@
                     <li><strong>Start / Stop:</strong> Flip the <strong>Dubbing</strong> switch or press <strong><code>Ctrl + Shift + D</code></strong> from any app or fullscreen video.</li>
                     <li><strong>Clean Reference Input:</strong> Live Dubbing reads the router's private reference audio channel at full quality (including 48 kHz sources) with automatic level stabilization so quiet and loud speakers are recognized consistently regardless of DSP EQ/3D/Mask effects.</li>
                     <li><strong>Languages &amp; Multi-Speaker Voice:</strong> Set Source to <code>Auto</code> or a specific language, pick any Target language, and choose Voice mode (<code>Auto</code>, <code>Female</code>, or <code>Male</code>). In <code>Auto</code> mode, each speaker segment's pitch is analyzed separately so male and female speakers switch automatically.</li>
-                    <li><strong>Voice &amp; Speed Sliders:</strong> Control dubbing voice boost (<code>Auto</code> or <code>25%–1000%</code>) and speaking speed (<code>Auto</code> or <code>50%–200%</code>; double-click to return to <code>Auto</code>).</li>
-                    <li><strong>Speech Masking:</strong> Attenuates the centered original dialogue band during dubbed playback so the translated voice stays clear over background audio.</li>
+                    <li><strong>Duck and Speed</strong> &mdash; Duck lowers the original audio during dubbed speech. Auto uses 100% ducking strength. Speed lets you request 0.75× to 2.00× speech. Auto can speed up to 1.28× if the queue grows. Double-click either slider to return it to Auto.</li>
+                    <li><strong>Speech level</strong> &mdash; Quiet synthesized lines can gain up to 6 dB. The app scales each line as a whole to leave room for the original audio. Windows mixes the two streams, so peaks from other apps can still add up.</li>
                     <li><strong>Subtitles &amp; Export:</strong> Supports Unicode scripts including Latin, Turkish, Cyrillic, Greek, Arabic, Hebrew, CJK, Korean, Indic, and Thai. Use <strong>Save</strong> (<code>.txt</code>, <code>.rtf</code>, <code>.pdf</code>) or <strong>Clear</strong> to manage the session transcript.</li>
                 </ul>
             </div>
@@ -413,7 +413,7 @@
                 <ul>
                     <li><strong>No system audio</strong> — Check the Amp panel and Windows Device Manager. Code 52 means Windows blocked the driver signature. Use a physical output for normal playback while waiting for a signed driver. Reset cannot resolve a signature error.</li>
                     <li><strong>Output mode</strong> — Shared WASAPI is tried first by default. RAW can be requested explicitly or used as a fallback if supported. Check the active mode in the Amp panel.</li>
-                    <li><strong>Speech models:</strong> Setup includes Silero VAD. Update downloads and verifies all local models from Hugging Face and GitHub. See Settings for progress. Auto (online) requires internet access for translation.</li>
+                    <li><strong>Speech models:</strong> Setup includes Silero VAD. Update downloads and verifies the listed models from Hugging Face and GitHub. See Settings for progress. Auto (online) requires internet access for translation.</li>
                     <li><strong>Contact Developer:</strong> For bug reports or privacy questions, include your Windows version and any relevant details from <code>%PROGRAMDATA%\Volume Tools\engine_log.txt</code> and write to:</li>
                 </ul>
                 <a class="contact-box" href="mailto:cryzprty@outlook.com">cryzprty@outlook.com</a>

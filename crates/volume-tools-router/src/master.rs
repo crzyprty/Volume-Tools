@@ -6,6 +6,15 @@ const N: usize = 8;
 // can see future samples during playback but can't predict a device cut.
 const CEILING: f64 = 0.83;
 const MAX_GAIN: f64 = 100_000.;
+
+/// Keep the live slider on an audio clock. A long WASAPI packet may cross
+/// from the normal range into the slower extended range partway through.
+pub(crate) struct Gain {
+    pub current: f64,
+    pub target: f64,
+    pub extended_from: Option<f64>,
+}
+
 #[derive(Clone, Copy)]
 struct Split {
     lp: [Biquad; 2],
@@ -77,7 +86,6 @@ pub(crate) struct Master {
     filters: [Bands; N],
     envelope: [f64; 3],
     power: f64,
-    crest_power: f64,
     blend: f64,
     rms_step: f64,
     attack: f64,
@@ -90,6 +98,7 @@ pub(crate) struct Master {
     limit_pos: usize,
     limit_sum: f64,
     hold: usize,
+    below_half: usize,
     held_peak: f64,
     recent_peak: f64,
     previous_peak: f64,
@@ -108,7 +117,6 @@ impl Master {
             filters: [Bands::new(rate); N],
             envelope: [0.; 3],
             power: 0.,
-            crest_power: 0.,
             blend: 0.,
             rms_step: 1. - (-1. / (0.12 * rate)).exp(),
             attack: 1. - (-1. / (0.003 * rate)).exp(),
@@ -121,6 +129,7 @@ impl Master {
             limit_pos: 0,
             limit_sum: 0.,
             hold: 0,
+            below_half: 0,
             held_peak: 0.,
             recent_peak: 0.,
             previous_peak: 0.,
@@ -131,11 +140,14 @@ impl Master {
             reduction: 0.,
         }
     }
+    pub(crate) fn latency_frames(&self) -> usize {
+        self.lag.len()
+    }
+
     pub fn reset(&mut self) {
         self.filters = [Bands::new(self.rate); N];
         self.envelope = [0.; 3];
         self.power = 0.;
-        self.crest_power = 0.;
         self.blend = 0.;
         self.level = 1.;
         self.lag.fill([0.; N]);
@@ -145,6 +157,7 @@ impl Master {
         self.limit_pos = 0;
         self.limit_sum = 0.;
         self.hold = 0;
+        self.below_half = 0;
         self.held_peak = 0.;
         self.recent_peak = 0.;
         self.previous_peak = 0.;
@@ -182,12 +195,21 @@ impl Master {
         }
         self.window_left -= 1;
         self.recent_peak = self.recent_peak.max(peak);
-        if peak >= self.held_peak {
-            self.held_peak = peak;
-            self.hold = (self.rate * 0.010) as usize + self.lag.len() + 12;
-        } else if self.hold > 0 {
+        // Allow slightly unequal sampled peaks. Hold through one half cycle
+        // at 20 Hz, but release an isolated hit once the recent program has
+        // stayed below half amplitude for 10 ms (a 20 Hz trough lasts 8.33 ms).
+        self.below_half = if peak < 0.5 * self.held_peak {
+            self.below_half.saturating_add(1)
+        } else {
+            0
+        };
+        if peak >= 0.9999 * self.held_peak {
+            self.held_peak = self.held_peak.max(peak);
+            self.hold = (self.rate * 0.026).ceil() as usize;
+        } else if self.hold > 0 && self.below_half < (self.rate * 0.010).ceil() as usize {
             self.hold -= 1;
         } else {
+            self.hold = 0;
             // Only accelerate recovery above the recent program peaks. Keep
             // the slow release for sustained tones and near the normal envelope.
             let body = self.previous_peak.max(self.recent_peak);
@@ -216,8 +238,7 @@ impl Master {
         &mut self,
         data: &mut [f32],
         channels: usize,
-        start: f32,
-        end: f32,
+        gain: &mut Gain,
         restore: bool,
         mask: f32,
     ) -> (f32, u32) {
@@ -234,17 +255,29 @@ impl Master {
         let duck_attack = 1. - (-1. / (self.rate * 0.012)).exp();
         let mut peak = 0f32;
         let mut minimum = 1f64;
-        let step = f64::from(end - start) / (data.len() / channels) as f64;
-        let mut gain = f64::from(start);
+        let step = (gain.target - gain.current) / (data.len() / channels) as f64;
+        let rise = 10f64.powf(40. / self.rate);
+        let extend = 10f64.powf(2.5 / self.rate);
+        let fall = 10f64.powf(-100. / self.rate);
         let fade = 1. / (self.rate * 0.015);
         // Recover faster between accents as the slider rises. Keep a longer
         // release at ordinary levels to preserve dynamics and avoid pumping.
-        let boost = (f64::from(end).max(1.).log10() / 2.5).clamp(0., 2.);
+        let boost = (gain.target.max(1.).log10() / 2.5).clamp(0., 2.);
         let recovery_seconds = 0.090 - 0.069 * boost.min(1.) - 0.003 * (boost - 1.).max(0.);
         let decay = (-1. / (self.rate * recovery_seconds)).exp();
-        let crest_step = 1. - (-1. / (self.rate * 0.042)).exp();
         for frame in data.chunks_exact_mut(channels) {
-            gain += step;
+            if let Some(base) = gain.extended_from {
+                let g = gain.current;
+                gain.current = if g > gain.target {
+                    gain.target.max((g + 1.) * fall - 1.)
+                } else if g < base {
+                    base.min((g + 1.) * rise - 1.)
+                } else {
+                    gain.target.min(g * extend)
+                };
+            } else {
+                gain.current += step;
+            }
             let mut x = [0.; N];
             for (s, v) in frame.iter().zip(&mut x) {
                 *v = if s.is_finite() {
@@ -293,28 +326,15 @@ impl Master {
                     x[i] += self.blend * (wet - x[i]);
                 }
             }
-            // A peak-only limiter held the whole mix down after each drum hit.
-            // Tame only crests above both the requested headroom and the recent
-            // signal body. One smooth knee for every channel preserves imaging.
-            let crest = x[..channels].iter().fold(0.0_f64, |p,v| p.max(v.abs()));
-            self.crest_power += crest_step * (crest*crest - self.crest_power);
-            if gain > 1. {
-                let knee = (2.25*self.crest_power.sqrt()).max(0.06).max(CEILING/gain);
-                if crest > knee {
-                    let excess = crest-knee;
-                    let compressed = knee + excess/(1.+excess/knee);
-                    let amount = (1.-1./gain).min(0.95);
-                    let scale = 1. + amount*(compressed/crest-1.);
-                    for v in &mut x[..channels] { *v *= scale; }
-                }
-            }
+            // Let the linked lookahead stage handle transients. Reshaping
+            // individual samples here added harmonics before the detector.
             self.duck += (duck_target - self.duck)
                 * if duck_target < self.duck {
                     duck_attack
                 } else {
                     self.release
                 };
-            minimum = minimum.min(self.protect(&x[..channels], frame, gain, decay));
+            minimum = minimum.min(self.protect(&x[..channels], frame, gain.current, decay));
             for s in frame {
                 peak = peak.max(s.abs());
             }
@@ -362,13 +382,48 @@ pub(crate) fn model_worker() -> Option<NeuralWorker> {
 }
 
 #[test]
+fn linked_limiter_preserves_bass_waveform_at_high_gain() {
+    // Measure the residual after fitting a single gain to the delayed input.
+    // A varying gain inside each bass cycle creates audible harmonics.
+    for rate in [44100, 48000, 96000] {
+        let mut m = Master::new(rate as f64);
+        for hz in [20., 30., 40., 80.] {
+            m.reset();
+            let x: Vec<_> = (0..rate / 2)
+                .map(|i| (0.4 * (TAU * hz * i as f64 / rate as f64).sin()) as f32)
+                .collect();
+            let mut y = x.clone();
+            for chunk in y.chunks_mut(127) {
+                let mut gain = Gain { current: 50., target: 50., extended_from: None };
+                m.process(chunk, 1, &mut gain, false, 0.);
+            }
+            let start = rate / 4;
+            let input = &x[start - m.latency_frames()..];
+            let output = &y[start..];
+            let dot = |a: &[f32], b: &[f32]| -> f64 {
+                a.iter().zip(b).map(|(&l, &r)| f64::from(l) * f64::from(r)).sum()
+            };
+            let input = &input[..output.len()];
+            let gain = dot(input, output) / dot(input, input);
+            let error: f64 = input.iter().zip(output)
+                .map(|(&x, &y)| (gain * f64::from(x) - f64::from(y)).powi(2))
+                .sum();
+            let residual = (error / dot(output, output)).sqrt();
+            eprintln!("{rate} Hz / {hz} Hz bass residual = {:.6}%", residual * 100.);
+            assert!(gain > 2. && residual < 0.0001);
+        }
+    }
+}
+
+#[test]
 fn dub_reduces_the_bed_by_twelve_db_then_recovers() {
     let mut m = Master::new(48000.);
     let mut block = [0.1; 960];
     for (mask, count, expected) in [(0., 4, 0.1), (1., 20, 0.025118864), (0., 90, 0.1)] {
         for _ in 0..count {
             block.fill(0.1);
-            m.process(&mut block, 2, 1., 1., false, mask);
+            let mut gain = Gain { current: 1., target: 1., extended_from: None };
+            m.process(&mut block, 2, &mut gain, false, mask);
         }
         assert!((block[958] - expected).abs() < 0.0001);
     }

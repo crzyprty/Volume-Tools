@@ -1,4 +1,38 @@
-use volume_tools_router::{RouteReadiness, RouterDsp, enumerate_render_endpoints, plan_route};
+use volume_tools_router::{RouteReadiness, RouterDsp, enumerate_render_endpoints, measure_peak, plan_route};
+
+// Exercise the protected path used by WASAPI in addition to the raw DSP tests.
+// Entirely in memory. Never send a test impulse to a Windows render endpoint.
+fn protected_output_check() -> Result<(), String> {
+    let mut dsp = RouterDsp::new(48000., 100, false);
+    dsp.set_live_route_mode(true);
+    dsp.set_audiophile_params(1 << 30);
+    dsp.set_extended_boost(true);
+    let mut levels = [0.; 2];
+    for (level, command) in levels.iter_mut().zip([100, 200]) {
+        dsp.update(command, 0);
+        let mut pcm: Vec<_> = (0..9600)
+            .flat_map(|i| [0.02 * (std::f64::consts::TAU * i as f64 / 48.).sin() as f32; 2])
+            .collect();
+        for packet in pcm.chunks_mut(254) {
+            dsp.process_interleaved(packet, 2);
+        }
+        let m = measure_peak(&pcm[14400..], 2);
+        *level = (m.energy / m.samples as f64).sqrt();
+    }
+    let db = 20. * (levels[1] / levels[0]).log10();
+    let mut surround = vec![0.8; 8 * 960];
+    let mut stereo = Vec::new();
+    let report = dsp.process_7_1_to_stereo(&mut surround, &mut stereo);
+    let peak = measure_peak(&stereo, 2);
+    if !(12.0..12.1).contains(&db) || report.status != 0 || peak.over != 0
+        || !(0.4..=1.).contains(&peak.true_peak)
+    {
+        return Err(format!("Protected output check failed ({db:.2} dB, {peak:?})"));
+    }
+    println!("Protected output OK: quiet input {db:+.2} dB, 7.1 downmix estimated peak {:+.2} dBTP, over={}",
+        20. * peak.true_peak.log10(), peak.over);
+    Ok(())
+}
 
 fn self_test() -> Result<(), String> {
     let mut dsp = RouterDsp::new(48_000.0, 200, true);
@@ -36,7 +70,8 @@ fn self_test() -> Result<(), String> {
     println!(
         "DSP OK: boost=200%, 3D/echo tail={energy:.6}, peak={peak:.6}, 7.1-HRIR peak={peak_7_1:.6}"
     );
-    Ok(())
+    drop(dsp);
+    protected_output_check()
 }
 
 fn probe() -> Result<(), String> {

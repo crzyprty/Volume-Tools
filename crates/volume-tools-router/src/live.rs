@@ -1170,20 +1170,43 @@ fn fade_in_output(samples: &mut [f32], remaining: &mut usize) {
     fade_in_output_with_total(samples, remaining, STARTUP_FADE_FRAMES, CHANNELS as usize);
 }
 
+// Process loopback may deliver e.g. one 20 ms packet per two 10 ms render
+// ticks. Use the actual packet size for the pause detector, not the number
+// of packets a delayed thread happened to collect in a single batch.
+struct StreamTiming {
+    target: usize,
+    minimum: usize,
+    grace: Duration,
+}
+
+impl StreamTiming {
+    fn new(rate: usize, period: usize, packet: usize, prime: usize, tail: usize) -> Self {
+        let guard = (rate / 300).max(1);
+        let interval = period.max(packet.min(prime));
+        let target = prime.max(2 * interval);
+        Self {
+            target,
+            // The render client cannot play the held tail until we release it.
+            minimum: (target / 2).max(interval + 2 * guard + tail),
+            grace: Duration::from_secs_f64((interval + guard) as f64 / rate as f64),
+        }
+    }
+}
+
 // USB, Bluetooth and the virtual endpoint can use independent clocks.
-// Correct slow capture only when the total buffered audio falls below
-// half the starting reserve. Stretch a short tail by one frame, preserving
+// Correct slow capture only when the buffered audio falls below the
+// playback floor. Stretch a short tail by one frame, preserving
 // its endpoints and keeping the same interpolation for every channel.
 fn restore_clock_reserve(
     queue: &mut VecDeque<u8>,
     channels: usize,
     padding: usize,
-    reserve: usize,
+    minimum_frames: usize,
 ) -> bool {
     let stride = channels.max(1) * 4;
     let frames = queue.len() / stride;
     const WINDOW: usize = 96;
-    if frames < WINDOW || padding + frames >= reserve / 2 || channels == 0 {
+    if frames < WINDOW || padding + frames >= minimum_frames || channels == 0 {
         return false;
     }
     let offset = (frames - WINDOW) * stride;
@@ -1259,6 +1282,60 @@ fn trim_render_queue_smoothly(
     render_queue.drain(..excess_bytes);
 }
 
+// A capture boundary reaches the render queue *after* DSP lookahead. Preserve
+// offsets which land in a later block, including a split exactly at its start.
+struct CaptureBoundaries {
+    offsets: Vec<usize>,
+    carried: usize,
+    silent: bool,
+}
+
+impl CaptureBoundaries {
+    fn new(rate: usize) -> Self {
+        Self {
+            offsets: Vec::with_capacity(rate / 6 + rate / 100 + 1),
+            carried: 0,
+            silent: false,
+        }
+    }
+
+    fn packet(&mut self, offset: usize, discontinuous: bool, silent: bool) {
+        if discontinuous || silent != self.silent {
+            self.offsets.push(offset);
+        }
+        self.silent = silent;
+    }
+
+    fn reset(&mut self) {
+        self.offsets.clear();
+        self.carried = 0;
+        self.silent = false;
+    }
+
+    fn bridge(
+        &mut self,
+        edges: &mut PacketEdges,
+        queue: &mut VecDeque<u8>,
+        channels: usize,
+        old_bytes: usize,
+        delay: usize,
+    ) {
+        for offset in &mut self.offsets[self.carried..] {
+            *offset += delay;
+        }
+        edges.bridge_capture_gaps(queue, channels, old_bytes, &self.offsets);
+        let frames = (queue.len() - old_bytes) / (channels * 4);
+        self.offsets.retain_mut(|offset| {
+            if *offset < frames {
+                return false;
+            }
+            *offset -= frames;
+            true
+        });
+        self.carried = self.offsets.len();
+    }
+}
+
 // Keep a short tail inside the existing queue until another packet arrives.
 // Only bridge a real gap to zero. Continuous PCM passes through bit-for-bit,
 // with no envelope follower or signal-dependent gain.
@@ -1271,6 +1348,18 @@ struct PacketEdges {
 impl PacketEdges {
     fn new(rate: usize) -> Self {
         Self { width: (rate / 1000).max(2), resume: 0, capture_resume: 0 }
+    }
+
+    // WASAPI already owns the preceding audio. Keep only the next millisecond
+    // of the software queue, taper it, then make it immediately writable even
+    // if no new capture packet arrives to release the usual held tail.
+    fn mute(&mut self, queue: &mut VecDeque<u8>, channels: usize) {
+        let stride = channels * 4;
+        queue.truncate(self.width * stride);
+        if !queue.is_empty() {
+            let count = self.prepare(queue, channels, self.width, true);
+            queue.resize((count + self.width) * stride, 0);
+        }
     }
 
     // A WASAPI data discontinuity can occur *inside* a batch even when the render
@@ -1880,6 +1969,23 @@ fn run_live_route_until_switch(
         0
     });
 
+    let render_buffer_frames = render_audio.get_buffer_size().map_err(|e| e.to_string())? as usize;
+    let render_period_frames = ((device_period_hns.max(0) as usize * sample_rate as usize)
+        / 10_000_000)
+        .max(sample_rate as usize / 100);
+    let silence = vec![0u8; render_period_frames * render_bytes_per_frame];
+    let write_silence = |frames: usize| {
+        render_client
+            .write_to_device(&silence[..frames * render_bytes_per_frame], None)
+            .map_err(|error| format!("physical silence write failed: {error}"))
+    };
+    // Device enumeration may block. Finish it before starting either clock.
+    let mut previous_physical_ids: std::collections::HashSet<String> =
+        crate::outputs::discover(&enumerator)?
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+    write_silence(render_period_frames.min(render_buffer_frames))?;
     render_audio.start_stream().map_err(|error| format!("physical output start failed: {error}"))?;
     capture_audio
         .start_stream()
@@ -1899,12 +2005,6 @@ fn run_live_route_until_switch(
     }
     ROUTE_RUNNING.store(true,Ordering::Release);
     let _live=LiveGuard;
-    let mut previous_physical_ids: std::collections::HashSet<String> =
-        crate::outputs::discover(&enumerator)?
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect();
-
     // Enumerate on a separate thread so device changes cannot block audio processing.
     let route_changed = std::sync::Arc::new(AtomicBool::new(false));
     let monitor_stopped = std::sync::Arc::new(AtomicBool::new(false));
@@ -2014,37 +2114,26 @@ fn run_live_route_until_switch(
     }
     let _monitor = MonitorGuard(monitor_stopped, Some(monitor));
 
-    let render_buffer_frames = render_audio.get_buffer_size().map_err(|e| e.to_string())? as usize;
-    let render_period_frames = ((device_period_hns.max(0) as usize * sample_rate as usize)
-        / 10_000_000)
-        .max(sample_rate as usize / 100);
     let total_fade_frames = (sample_rate as usize / 100).max(1);
     let prime_ms = if native { 20 } else { 40 };
-    let target_cushion_frames = (sample_rate as usize * prime_ms / 1000)
-        .max(render_period_frames * 2);
-    log_router(&format!("WASAPI native={native} ring={} frames prime={target_cushion_frames} frames MMCSS={}", render_buffer_frames, _scheduler.is_some()));
+    let prime_frames = sample_rate as usize * prime_ms / 1000;
+    log_router(&format!("WASAPI native={native} ring={} frames prime={prime_frames} frames MMCSS={}", render_buffer_frames, _scheduler.is_some()));
     let guard_frames = (sample_rate as usize / 300).max(1);
     let wait_handles = [
         render_event.as_handle(),
         capture_event.as_ref().map_or(render_event.as_handle(), |e| e.as_handle()),
     ];
-    let mut silence_queue = VecDeque::with_capacity(render_period_frames * render_bytes_per_frame);
-    let write_silence_frames = |render_client: &wasapi::AudioRenderClient,
-                                silence_queue: &mut VecDeque<u8>,
-                                frames: usize|
-     -> Result<(), wasapi::WasapiError> {
-        let needed = frames * render_bytes_per_frame;
-        silence_queue.clear();
-        silence_queue.resize(needed, 0);
-        render_client.write_to_device_from_deque(frames, silence_queue, None)
-    };
     let mut fade_frames = total_fade_frames;
     let mut primed = false;
     let mut prime_since = None;
-    let mut empty_since: Option<Instant> = None;
     let mut last_pcm = Instant::now();
     let mut edges = PacketEdges::new(sample_rate as usize);
-    let mut capture_gaps = Vec::with_capacity(sample_rate as usize / 6 + 1);
+    let mut boundaries = CaptureBoundaries::new(sample_rate as usize);
+    let tail_frames = edges.width;
+    let timing_for_packet = |frames| {
+        StreamTiming::new(sample_rate as usize, render_period_frames, frames, prime_frames, tail_frames)
+    };
+    let mut timing = timing_for_packet(0);
     let mut route_meter = crate::meter::RouteMeter::open();
 
     loop {
@@ -2060,19 +2149,48 @@ fn run_live_route_until_switch(
         }
         // Wake on either clock. Loopback endpoints without capture events
         // still need a short polling interval between render notifications.
+        let mut wait_ms = match (capture_event.is_some(), native) {
+            (true, true) => 6,
+            (true, false) => 10,
+            (false, true) => 2,
+            (false, false) => 5,
+        };
+        // The next render event may arrive *after* the held tail was due.
+        if primed && let Some(left) = timing.grace.checked_sub(last_pcm.elapsed()) {
+            wait_ms = wait_ms.min(left.as_millis() as u32 + 1);
+        }
         if capture_event.is_some() {
             let wait = unsafe {
                 windows::Win32::System::Threading::WaitForMultipleObjects(
-                    &wait_handles, false, if native { 6 } else { 10 },
+                    &wait_handles, false, wait_ms,
                 )
             };
             if wait == windows::Win32::Foundation::WAIT_FAILED {
                 return Err(format!("Audio wait failed: {}", std::io::Error::last_os_error()));
             }
         } else {
-            let _ = render_event.wait_for_event(if native { 2 } else { 5 });
+            let _ = render_event.wait_for_event(wait_ms);
         }
-        capture_gaps.clear();
+        let settings = control.settings();
+        let current_boost = settings.0;
+        let output_active = current_boost > 0;
+        if output_active != output_was_active {
+            if !output_active && primed {
+                edges.mute(&mut render_queue, render_channels);
+            } else {
+                render_queue.clear();
+            }
+            edges = PacketEdges::new(sample_rate as usize);
+            boundaries.reset();
+            dsp.clear_pending_output();
+            fade_frames = total_fade_frames;
+            primed = !render_queue.is_empty();
+            prime_since = None;
+            last_pcm = Instant::now();
+        }
+        output_was_active = output_active;
+        let mut discontinuities = 0;
+        let mut longest_packet = 0;
         // Bound work on the high-priority thread if the machine falls behind.
         // Leave any remaining packets in WASAPI and service playback first.
         while capture_queue.len() < (sample_rate as usize / 6) * capture_bytes_per_frame
@@ -2089,30 +2207,21 @@ fn run_live_route_until_switch(
             if capture_queue.len() == offset {
                 break;
             }
-            if info.flags.data_discontinuity {
-                capture_gaps.push(offset / capture_bytes_per_frame);
+            longest_packet = longest_packet.max((capture_queue.len() - offset) / capture_bytes_per_frame);
+            discontinuities += usize::from(info.flags.data_discontinuity);
+            if output_active {
+                boundaries.packet(
+                    offset / capture_bytes_per_frame,
+                    info.flags.data_discontinuity,
+                    info.flags.silent,
+                );
             }
         }
-        let settings = control.settings();
-        let current_boost = settings.0;
-        route_meter.begin(current_boost as u16, capture_gaps.len());
-        let output_active = current_boost > 0;
-        if output_active != output_was_active {
-            render_queue.clear();
-            edges.resume = 0;
-            edges.capture_resume = 0;
-            dsp.clear_pending_output();
-            fade_frames = total_fade_frames;
-            primed = false;
-            prime_since = None;
-            empty_since = None;
-            last_pcm = Instant::now();
-        }
-        output_was_active = output_active;
-        let received_pcm = capture_queue.len() >= capture_channels * 4;
+        route_meter.begin(current_boost as u16, discontinuities);
+        let received_pcm = capture_queue.len() >= capture_bytes_per_frame;
         if received_pcm {
             last_pcm = Instant::now();
-
+            timing = timing_for_packet(longest_packet);
         }
         let old_bytes = render_queue.len();
         process_capture_bytes(
@@ -2137,7 +2246,14 @@ fn run_live_route_until_switch(
             settings,
             (old_bytes / render_bytes_per_frame) as f32 * 1000.0 / sample_rate as f32,
         );
-        edges.bridge_capture_gaps(&mut render_queue, render_channels, old_bytes, &capture_gaps);
+        let clean_batch = boundaries.offsets.is_empty();
+        if output_active && received_pcm {
+            let mut delay = dsp.master.latency_frames();
+            if (capture_channels == 2 || render_channels <= 2) && dsp.audiophile.is_enabled() {
+                delay += dsp.last_audiophile_report.latency_frames;
+            }
+            boundaries.bridge(&mut edges, &mut render_queue, render_channels, old_bytes, delay);
+        }
         let current_padding = render_audio
             .get_current_padding()
             .map_err(|error| error.to_string())? as usize;
@@ -2146,13 +2262,13 @@ fn run_live_route_until_switch(
         if received_pcm {
             // Correct the total delay before sending any stale audio to the endpoint.
             let queued = render_queue.len() / render_bytes_per_frame;
-            let target = queue_target(queued, current_padding, target_cushion_frames, render_period_frames);
+            let target = queue_target(queued, current_padding, timing.target, render_period_frames);
             if target < queued {
                 trim_render_queue_smoothly(&mut render_queue, target * render_bytes_per_frame, render_channels);
             }
         }
-        if primed && received_pcm && capture_gaps.is_empty() && output_active {
-            restore_clock_reserve(&mut render_queue, render_channels, current_padding, target_cushion_frames);
+        if primed && received_pcm && clean_batch && output_active {
+            restore_clock_reserve(&mut render_queue, render_channels, current_padding, timing.minimum);
         }
         if !primed {
             let queued_frames = render_queue.len() / render_bytes_per_frame;
@@ -2160,58 +2276,23 @@ fn run_live_route_until_switch(
             let short_sound_ready = queued_frames > 0
                 && prime_since.get_or_insert_with(Instant::now).elapsed()
                     >= Duration::from_millis(prime_ms as u64);
-            if queued_frames >= target_cushion_frames || short_sound_ready {
+            if queued_frames >= timing.target || short_sound_ready {
                 prime_since = None;
                 primed = true;
-                empty_since = None;
             } else {
-                if current_padding == 0 && available_space > 0 {
-                    let idle_frames = available_space.min(render_period_frames);
-                    let _ = write_silence_frames(
-                        &render_client,
-                        &mut silence_queue,
-                        idle_frames,
-                    );
+                if current_padding < render_period_frames && available_space > 0 {
+                    write_silence(available_space.min(render_period_frames - current_padding))?;
                 }
                 continue;
             }
         }
 
-        if render_queue.is_empty() {
-            let since = *empty_since.get_or_insert_with(Instant::now);
-            if since.elapsed() >= Duration::from_millis(350) {
-                // Playback truly paused/stopped: return to prime mode for the next stream start.
-                primed = false;
-                empty_since = None;
-                fade_frames = total_fade_frames;
-                edges.resume = 0;
-                edges.capture_resume = 0;
-                dsp.clear_pending_output();
-            } else if current_padding == 0 && available_space > 0 {
-                // Keep WASAPI DMA clock alive only when hardware padding hits exact 0, and do NOT
-                // trigger `fade_frames` mid-stream (which previously caused chop/stutter dips).
-                let silence_frames = available_space.min((render_period_frames / 2).max(64));
-                if silence_frames > 0 {
-                    write_silence_frames(
-                        &render_client,
-                        &mut silence_queue,
-                        silence_frames,
-                    )
-                    .map_err(|error| format!("Physical output write failed: {error}"))?;
-                }
-            }
-            continue;
-        }
-
-        empty_since = None;
         if available_space > 0 {
-            // Release the held millisecond before the endpoint runs dry.
-            // A normal gap between capture notifications is not a pause.
-            // AVStream can report padding in whole periods. Never fade
-            // the tail at every tick while the capture clock is still on time.
-            let drain_tail = !received_pcm && current_padding <= guard_frames
-                && last_pcm.elapsed().as_secs_f64() >=
-                    (render_period_frames + guard_frames) as f64 / sample_rate as f64;
+            // A device consuming complete periods can skip straight from
+            // one period of padding to zero. Submit the fade *before* then.
+            let drain_tail = !received_pcm
+                && current_padding <= render_period_frames + guard_frames
+                && last_pcm.elapsed() >= timing.grace;
             let frames_to_write = edges.prepare(
                 &mut render_queue,
                 render_channels,
@@ -2222,6 +2303,17 @@ fn run_live_route_until_switch(
                 render_client
                     .write_to_device_from_deque(frames_to_write, &mut render_queue, None)
                     .map_err(|error| format!("physical output write failed: {error}"))?;
+                if render_queue.is_empty() {
+                    // A completed fade has spent the reserve. Even a brief
+                    // pause must restart with enough audio for the next tick,
+                    // and no delayed output from the previous stream.
+                    primed = false;
+                    prime_since = None;
+                    fade_frames = total_fade_frames;
+                    edges = PacketEdges::new(sample_rate as usize);
+                    boundaries.reset();
+                    dsp.clear_pending_output();
+                }
             }
         }
 
@@ -2537,6 +2629,22 @@ mod endpoint_tests {
     }
 
     #[test]
+    fn pause_deadline_accounts_for_the_capture_period_and_held_tail() {
+        for rate in [44_100, 48_000, 96_000, 192_000] {
+            let period = rate / 100;
+            let tail = rate / 1000;
+            for packet in [period / 2, period, 2 * period] {
+                let timing = super::StreamTiming::new(rate, period, packet, period * 2, tail);
+                let deadline = timing.grace.as_secs_f64() * rate as f64;
+                assert_eq!(timing.target, 2 * period.max(packet));
+                assert!(deadline > period.max(packet) as f64);
+                assert!(deadline < (timing.minimum - tail) as f64);
+                assert!(timing.minimum < timing.target);
+            }
+        }
+    }
+
+    #[test]
     fn slow_capture_clock_keeps_reserve_and_preserves_stereo() {
         use std::collections::VecDeque;
         let mut queue = VecDeque::with_capacity(4096 * 8);
@@ -2547,7 +2655,7 @@ mod endpoint_tests {
             padded = padded.checked_sub(480).expect("audible underrun");
             let n = 480 - usize::from(tick % 10 == 0);
             queue.resize(n * 8, 0);
-            if super::restore_clock_reserve(&mut queue, 2, padded, 3120) {
+            if super::restore_clock_reserve(&mut queue, 2, padded, 1560) {
                 corrections += 1;
                 for pair in queue.make_contiguous().chunks_exact(8).rev().take(97) {
                     let a = f32::from_le_bytes(pair[..4].try_into().unwrap());
@@ -2564,7 +2672,7 @@ mod endpoint_tests {
         for i in 0..480 {
             super::enqueue_pcm(&mut queue, &[i as f32, -(i as f32)]);
         }
-        assert!(super::restore_clock_reserve(&mut queue, 2, 1079, 3120));
+        assert!(super::restore_clock_reserve(&mut queue, 2, 1079, 1560));
         assert_eq!(queue.len(), 481 * 8);
         let mut last = -1.;
         for pair in queue.make_contiguous().chunks_exact(8) {
@@ -2604,6 +2712,84 @@ mod endpoint_tests {
         super::enqueue_pcm(&mut queue, &pcm);
         let expected: Vec<_> = [9u8, 9].into_iter().chain(pcm.into_iter().flat_map(f32::to_le_bytes)).collect();
         assert_eq!(queue.make_contiguous(), &expected[..]);
+    }
+
+    #[test]
+    fn delayed_discontinuities_fade_at_the_actual_output_step() {
+        for rate in [44_100, 48_000, 96_000, 192_000] {
+            let mut master = crate::master::Master::new(rate as f64);
+            let delay = master.latency_frames();
+            let mut edges = super::PacketEdges::new(rate);
+            let mut boundaries = super::CaptureBoundaries::new(rate);
+            let mut queue = std::collections::VecDeque::new();
+            let mut output = Vec::new();
+            let steady = rate / 100;
+            // The marker must cross two buffers and land at the beginning
+            // of the third. Feed the real limiter and release all but 1 ms.
+            for (count, level, gap) in [
+                (steady, 0.25, false),
+                (delay - 1, -0.25, true),
+                (1, -0.25, false),
+                (3, -0.25, false),
+                (steady, -0.25, false),
+            ] {
+                boundaries.packet(0, gap, false);
+                let mut pcm = vec![level; count * 2];
+                let mut gain = crate::master::Gain { current: 1., target: 1., extended_from: None };
+                master.process(&mut pcm, 2, &mut gain, false, 0.);
+                let old_bytes = queue.len();
+                super::enqueue_pcm(&mut queue, &pcm);
+                boundaries.bridge(&mut edges, &mut queue, 2, old_bytes, delay);
+                let n = edges.prepare(&mut queue, 2, steady * 2, false);
+                output.extend(queue.drain(..n * 8));
+            }
+            assert!(boundaries.offsets.is_empty());
+            let split = steady + delay;
+            let read = |i: usize| f32::from_le_bytes(output[i * 8..i * 8 + 4].try_into().unwrap());
+            assert_eq!(read(split - edges.width), 0.25);
+            assert_eq!(read(split - 1), 0.);
+            assert_eq!(read(split), 0.);
+            assert_eq!(read(split + edges.width), -0.25);
+            assert!((split - edges.width..split + edges.width)
+                .all(|i| (read(i + 1) - read(i)).abs() < 0.01));
+        }
+    }
+
+    #[test]
+    fn silent_packets_only_mark_transitions_and_do_not_duplicate_discontinuities() {
+        let mut boundaries = super::CaptureBoundaries::new(48_000);
+        boundaries.packet(0, false, false);
+        boundaries.packet(480, false, true);
+        boundaries.packet(960, false, true);
+        boundaries.packet(1440, true, false);
+        assert_eq!(boundaries.offsets, [480, 1440]);
+        boundaries.reset();
+        boundaries.packet(0, false, false);
+        assert!(boundaries.offsets.is_empty());
+    }
+
+    #[test]
+    fn mute_releases_only_the_next_millisecond_with_a_linked_fade() {
+        for channels in [1, 2, 6, 8, 12] {
+            let mut edges = super::PacketEdges::new(48_000);
+            let mut queue = std::collections::VecDeque::new();
+            super::enqueue_pcm(&mut queue, &vec![0.5; 48 * channels]);
+            super::enqueue_pcm(&mut queue, &vec![-0.5; 480 * channels]);
+            edges.mute(&mut queue, channels);
+            let mut next = super::PacketEdges::new(48_000);
+            assert_eq!(next.prepare(&mut queue, channels, 480, false), 48);
+            let data = queue.make_contiguous();
+            let mut prev = 0.5;
+            for (index, frame) in data.chunks_exact(4 * channels).enumerate() {
+                let level = f32::from_le_bytes(frame[..4].try_into().unwrap());
+                assert!(level <= prev && prev - level < 0.017);
+                assert!(frame.chunks_exact(4).all(|channel| channel == level.to_le_bytes()));
+                if index >= 47 {
+                    assert_eq!(level, 0.);
+                }
+                prev = level;
+            }
+        }
     }
 
     #[test]

@@ -191,7 +191,7 @@ pub struct RouterDsp {
     last_audiophile_params: u32,
     last_audiophile_report: ProcessReport,
     requested_boost_percent: u32,
-    post_gain: f32,
+    post_gain: f64,
     post_gain_target: f32,
     extended_boost: bool,
     boost_output_mode: u32,
@@ -358,7 +358,7 @@ impl RouterDsp {
             last_audiophile_params: u32::MAX,
             last_audiophile_report: ProcessReport::default(),
             requested_boost_percent,
-            post_gain,
+            post_gain: f64::from(post_gain),
             post_gain_target: post_gain,
             extended_boost: false,
             boost_output_mode: BOOST_OUTPUT_MODE_RAW,
@@ -399,6 +399,10 @@ impl RouterDsp {
     fn clear_pending_output(&mut self) {
         self.post_gain = 0.0;
         self.master.reset();
+        self.speech_mask.high_pass = Default::default();
+        self.speech_mask.low_pass = Default::default();
+        self.speech_mask.wet = 0.;
+        self.last_audiophile_report = ProcessReport::default();
         self.dialogue = listening::Dialogue::new(self.rate);
         unsafe { volume_boss_dsp_reset(self.engine.as_ptr()) };
         self.audiophile.reset();
@@ -559,7 +563,7 @@ impl RouterDsp {
         if self.boost_output_mode != clamped { self.master.reset(); }
         self.boost_output_mode = clamped;
         if !self.protected() {
-            self.post_gain = self.post_gain.min(self.post_gain_target);
+            self.post_gain = self.post_gain.min(f64::from(self.post_gain_target));
         }
         self.audiophile.set_limiter_enabled(false);
         // The live master owns dynamics. Keep the inner renderer at unity.
@@ -735,7 +739,7 @@ impl RouterDsp {
             1.0
         };
         if immediate {
-            self.post_gain = self.post_gain_target;
+            self.post_gain = f64::from(self.post_gain_target);
         }
     }
 
@@ -746,41 +750,27 @@ impl RouterDsp {
         }
         if self.protected() {
             let restore = self.audiophile.is_enabled() && self.last_audiophile_params & 3 == 1;
-            let target = if self.extended_boost {
-                // Bound gain changes by elapsed audio time even for one-frame
-                // packets. Keep the additional 50 dB on the slower ramp.
-                let desired = requested_gain(self.requested_boost_percent as u16, true);
-                let seconds = frames as f32 / self.rate;
-                let start = self.post_gain;
-                if desired > start {
-                    let base = self.post_gain_target;
-                    if start < base {
-                        base.min((start + 1.) * 10_f32.powf(40. * seconds) - 1.)
-                    } else {
-                        desired.min(start * 10_f32.powf(2.5 * seconds))
-                    }
-                } else if desired == 0. {
-                    0.
-                } else {
-                    desired.max((start + 1.) * 10_f32.powf(-100. * seconds) - 1.)
-                }
-            } else {
-                self.post_gain_target
+            let mut gain = master::Gain {
+                current: self.post_gain,
+                target: f64::from(requested_gain(
+                    self.requested_boost_percent as u16, self.extended_boost,
+                )),
+                extended_from: self.extended_boost.then_some(f64::from(self.post_gain_target)),
             };
             let result = self.master.process(
-                samples, channels, self.post_gain, target,
+                samples, channels, &mut gain,
                 restore, self.speech_mask.target / 0.90,
             );
-            self.post_gain = target;
+            self.post_gain = gain.current;
             return result;
         }
-        let gain_step = (self.post_gain_target - self.post_gain) / frames as f32;
+        let gain_step = (f64::from(self.post_gain_target) - self.post_gain) / frames as f64;
         let mut peak = 0.0_f32;
         let mut over_range = 0_u32;
         for frame in samples.chunks_exact_mut(channels) {
             self.post_gain += gain_step;
             for sample in frame {
-                let mut out = *sample * self.post_gain;
+                let mut out = *sample * self.post_gain as f32;
                 if self.boost_output_mode == BOOST_OUTPUT_MODE_LOUDNESS_OVERDRIVE
                     && self.post_gain > 1.0001
                 {
@@ -791,7 +781,7 @@ impl RouterDsp {
                 over_range = over_range.saturating_add(u32::from(sample.abs() > 1.0));
             }
         }
-        self.post_gain = self.post_gain_target;
+        self.post_gain = f64::from(self.post_gain_target);
         (peak, over_range)
     }
 }
@@ -1014,6 +1004,47 @@ mod tests {
             assert!(gains[0] > 1. && gains[0] < 6.);
             assert!(gains.iter().all(|g| (g - gains[0]).abs() < 0.001));
         }
+    }
+
+    #[test]
+    fn live_gain_ramp_matches_across_packet_boundaries_in_both_directions() {
+        fn render(packet: usize) -> Vec<f32> {
+            let mut dsp = RouterDsp::new(48000., 100, false);
+            dsp.set_live_route_mode(true);
+            dsp.set_audiophile_params(1 << 30);
+            dsp.set_extended_boost(true);
+            let mut output = Vec::new();
+            for request in [400, 100] {
+                dsp.update(request, 0);
+                let mut section = vec![0.02; 16000];
+                for chunk in section.chunks_mut(packet) {
+                    dsp.process_interleaved(chunk, 1);
+                }
+                output.extend(section);
+            }
+            output
+        }
+        let reference = render(480);
+        for packet in [7, 127, 4096] {
+            assert_eq!(reference, render(packet));
+        }
+        assert!((reference[15999] - 0.32).abs() < 1e-5);
+        assert!((reference[31999] - 0.02).abs() < 1e-5);
+    }
+
+    #[test]
+    fn stream_reset_removes_speech_filter_history() {
+        let mut dsp = RouterDsp::new(48000., 1000, false);
+        dsp.set_live_route_mode(true);
+        dsp.set_audiophile_params(1 << 30);
+        dsp.set_mask_percent(100);
+        let mut speech = vec![0.; 4096];
+        speech[4094..].fill(0.7);
+        dsp.process_interleaved(&mut speech, 2);
+        dsp.clear_pending_output();
+        let mut silence = [0.; 960];
+        dsp.process_interleaved(&mut silence, 2);
+        assert!(silence.iter().all(|&x| x == 0.));
     }
 
     #[test]

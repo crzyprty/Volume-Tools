@@ -157,9 +157,22 @@ impl SystemAudio {
         };
         let muted = unsafe { endpoint.GetMute() }
             .map(|value| value.as_bool())
-            .unwrap_or(false);
+            .map_err(|error| format!("could not read Windows mute state: {error}"))?;
         let percent = scalar_to_percent(scalar);
         Ok((percent, muted))
+    }
+
+    /// Mirroring a DSP level must not undo a Windows mute arriving during a handoff.
+    pub fn mirror_volume_percent(&self, percent: u16) -> Result<(), String> {
+        let endpoint = self.endpoint.as_ref()
+            .ok_or_else(|| "audio endpoint is unavailable".to_owned())?;
+        unsafe {
+            endpoint.SetMasterVolumeLevelScalar(
+                percent_to_scalar(percent),
+                &VOLUME_TOOLS_EVENT_CONTEXT,
+            )
+        }
+        .map_err(|error| format!("could not set Windows master volume: {error}"))
     }
 
     pub fn set_volume_percent(&self, percent: u16) -> Result<(), String> {
@@ -169,16 +182,17 @@ impl SystemAudio {
             .ok_or_else(|| "audio endpoint is unavailable".to_owned())?;
         unsafe {
             if percent == 0 {
-                let _ = endpoint.SetMute(true, &VOLUME_TOOLS_EVENT_CONTEXT);
-            } else {
                 endpoint
-                    .SetMasterVolumeLevelScalar(
-                        percent_to_scalar(percent),
-                        &VOLUME_TOOLS_EVENT_CONTEXT,
-                    )
-                    .map_err(|error| format!("could not set Windows master volume: {error}"))?;
-                if endpoint.GetMute().is_ok_and(|muted| muted.as_bool()) {
-                    let _ = endpoint.SetMute(false, &VOLUME_TOOLS_EVENT_CONTEXT);
+                    .SetMute(true, &VOLUME_TOOLS_EVENT_CONTEXT)
+                    .map_err(|error| format!("could not mute Windows audio: {error}"))?;
+            } else {
+                let muted = endpoint.GetMute()
+                    .map_err(|error| format!("could not read Windows mute state: {error}"))?;
+                self.mirror_volume_percent(percent)?;
+                if muted.as_bool() {
+                    endpoint
+                        .SetMute(false, &VOLUME_TOOLS_EVENT_CONTEXT)
+                        .map_err(|error| format!("could not unmute Windows audio: {error}"))?;
                 }
             }
         }

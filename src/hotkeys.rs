@@ -112,7 +112,8 @@ impl SharedVolumeState {
     }
 
     pub fn take_volume_key_delta(&self) -> i32 {
-        self.volume_key_delta.swap(0, Ordering::AcqRel)
+        let delta = self.volume_key_delta.swap(0, Ordering::AcqRel);
+        if self.volume_keys_enabled.load(Ordering::Acquire) { delta } else { 0 }
     }
 
     pub fn clear_volume_key_delta(&self) {
@@ -347,7 +348,8 @@ fn run_hotkey_thread(
         if let Some(hook) = ll_hook.take() {
             let _ = unsafe { UnhookWindowsHookEx(hook) };
         }
-        shared.set_volume_key_capture(enabled);
+        // The controller has already set the current policy. An old queued
+        // registration message must not re-enable keys after Volume is off.
         if set_volume_hotkeys(helper_hwnd, enabled) {
             return true;
         }
@@ -901,8 +903,12 @@ mod tests {
         assert!(state.handle_volume_key(VK_VOLUME_DOWN));
         assert_eq!(state.take_volume_key_delta(), -1);
         assert_eq!(rx.try_iter().count(), 3);
+        assert!(state.handle_volume_key(VK_VOLUME_UP));
         state.set_volume_key_capture(false);
         assert!(!state.handle_volume_key(VK_VOLUME_DOWN));
+        assert_eq!(state.take_volume_key_delta(), 0);
+        // A callback that began before the switch may finish after it.
+        state.queue_volume_key(1);
         assert_eq!(state.take_volume_key_delta(), 0);
     }
 
