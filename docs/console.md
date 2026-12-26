@@ -173,3 +173,4 @@ Bu tabloyu `.agents/qa.ps1` günceller. `+local` işareti henüz commit edilmemi
 | 2026-12-26 13:49:37Z | b24721e532a1+local | npm.cmd test | 0 | 42 |
 | 2026-12-26 13:54:14Z | b24721e532a1+local | cargo test --workspace --locked --no-fail-fast | 0 | 38 |
 | 2026-12-26 13:54:32Z | b24721e532a1+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 229 |
+| 2026-12-26 14:29:55Z | b282b45374bf+local | git status --short --branch | 0 | 0 |

@@ -3,6 +3,14 @@
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
 
+## 26 Aralık 2026 · 1.3.24 için Dolby Atmos karşılaştırması
+
+**Kapsam.** [Türkçe rapor](dolby-atmos-karsilastirma-1.3.24.md) için ekli dört belgeyi, güncel ses yolunu ve Dolby, Microsoft, ITU belgelerini inceledim. README’ye güncel rapor bağlantısı eklendi. `git fetch origin`, `git log -5`, dal karşılaştırması ve `.agents/qa.ps1 status` ile kaynak tabanı `b282b45` doğrulandı. [Windows QA](https://github.com/crzyprty/Volume-Tools/actions/runs/51957841877) başarılı, yayın işi atlanmış. İnceleme gününde son genel yükleyici [v1.3.14](https://github.com/crzyprty/Volume-Tools/releases/tag/v1.3.14).
+
+**Kontroller.** `cargo build --locked --release -p volume-tools-router`, `.agents/spatial-audit.ps1` (11/11), `cargo test --locked -p volume-tools-router --lib clean_` (7/7) ve `python -B .agents/blind_abx.py --self-test` geçti. Yönlendiricinin `--self-test` denemesinde RAW +50 dB ve kasıtlı iki sınır aşımı doğrulandı. `--benchmark` tek koşuda 3D için p99 0,6702 ms, dört koşulda toplam 20.000 blokta 10 ms aşımı sıfır verdi. İlk kaynak aramasında PowerShell yol sözdizimi hata verdi, dosyalar ayrı adlarla okundu.
+
+**Aygıt ve sonraki iş.** `--probe` iki etkin çıkıştan rota planladı. `--spatial-probe` fiziksel uçta 16 bit PCM / 48 kHz, stereo ve 128 dinamik nesne kapasitesi bildirdi. İlk kabuk WinRT türünü bulamadı. Windows PowerShell 5.1’de ses çıkışı arayüzü bire bir eşleştirildi ve etkin Dolby Atmos for Headphones biçimi ayrıca okundu. İnsan dinlemesi, fiziksel gecikme ve 7.1.4 hoparlör testi açık. Raporda giriş ve çıkışın ayrı tanılanması, imzalı sanal uç ve dublajla fonun birlikte ölçülmesi için kabul deneyleri var.
+
 ## 26 Aralık 2026 · 1.3.24 Dublaj seçenekleri, 3D sahne ve kurulum
 
 **Kapsam** — `git status -sb`, `git fetch origin`, `git log -5 --oneline --decorate` ve Actions denetiminde başlangıç `b24721e` idi. Kullanıcının ekran görüntüsündeki dört listeye onar seçenek eklendi. Önceden bulunan Mixkit kaynak ve günlük değişiklikleri bu commit dışında tutuldu. Çalışma klasöründen derlenen yerel kurulumlar bu değişikliği de içeriyor.
