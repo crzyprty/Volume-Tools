@@ -232,7 +232,8 @@ pub fn wallpaper_menu(live: bool) -> impl Iterator<Item = WallpaperProviderChoic
     let ids = if live {
         [115, 110, 100, WIKIMEDIA_PROVIDER, 113, 104, 109, 105, 101, 106]
     } else {
-        [0, 122, 101, 100, 104, WIKIMEDIA_PROVIDER, 109, 107, 123, 119]
+        [0, WIKIMEDIA_PROVIDER, 122, 101, 100, 104, 123,
+         NASA_EARTH_SOURCE as u32, ARCHIVE_SOURCE as u32, 121]
     };
     ids.into_iter().filter_map(move |id| {
         wallpaper_provider_choices(live)
@@ -3136,11 +3137,9 @@ impl WallpaperController {
                                 st.is_live = false;
                                 st.current_title = "Applying wallpaper...".to_string();
                             }
-                            let res = if let Some(url) = preferred_image_url.take() {
-                                download_and_apply_image_url(&url, "Image URL")
-                            } else {
-                                fetch_and_apply_wallpaper_with_provider(prov, cat, sort, api_key, last_static_title.as_deref())
-                            };
+                            // Only local files can reach Windows' file-based wallpaper API.
+                            // Online images and direct URLs stay in the no-store player above.
+                            let res = fetch_and_apply_wallpaper(1, sort, last_static_title.as_deref());
 
                             match res {
                                 Ok(title) => {
@@ -9266,10 +9265,11 @@ mod tests {
     fn static_menu_only_lists_the_ten_curated_online_sources() {
         let names: Vec<_> = wallpaper_menu(false).map(|choice| choice.label(false)).collect();
         assert_eq!(names, [
-            "Wallhaven", "Backiee", "Unsplash", "Pexels", "WallpapersWide",
-            "Wikimedia", "Basic Apple Guy", "Simple Desktops",
-            "National Park Service", "NSF NOIRLab",
+            "Wallhaven", "Wikimedia", "Backiee", "Unsplash", "Pexels", "WallpapersWide",
+            "National Park Service", "NASA · Earth from Space",
+            "Internet Archive · Public Domain", "NOAA Ocean Exploration",
         ]);
+        assert_eq!(initial_provider(false, 119), 0);
         assert_eq!(initial_provider(false, 116), 0);
         assert_eq!(initial_provider(false, LOCAL_PROVIDER), LOCAL_PROVIDER);
         assert_eq!(initial_provider(false, 101), 101);
@@ -9286,7 +9286,8 @@ mod tests {
                 if let WallpaperProviderChoice::Catalog(source) = choice {
                     assert!(source.assets.len() >= 3);
                 } else {
-                    assert!(choice.id() == WIKIMEDIA_PROVIDER || (!live && choice.id() == 0));
+                    assert!(choice.id() == WIKIMEDIA_PROVIDER || (!live &&
+                        matches!(choice.id() as usize, 0 | NASA_EARTH_SOURCE | ARCHIVE_SOURCE)));
                 }
             }
             assert_eq!(ids.len(), 10);
@@ -9536,6 +9537,69 @@ mod tests {
         assert!(media.title.starts_with("National Park Service · "));
     }
 
+    fn verify_image_stream(url: &str, mime: &str) {
+        use std::io::{BufRead, BufReader};
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(server.local_addr().unwrap()).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(25)))
+            .unwrap();
+        let (stream, _) = server.accept().unwrap();
+        std::thread::scope(|scope| {
+            let transfer =
+                scope.spawn(move || proxy_remote_stream(stream, url, Some("bytes=0-63"), mime));
+            let mut response = BufReader::new(client);
+            let mut header = String::new();
+            loop {
+                let mut line = String::new();
+                let size = response.read_line(&mut line).unwrap();
+                if size == 0 || line == "\r\n" {
+                    break;
+                }
+                header.push_str(&line);
+            }
+            assert!(header.contains("Cache-Control: no-store"));
+            assert!(header.contains("Content-Type: image/"), "{url}: {header}");
+            let mut prefix = [0; 12];
+            response.read_exact(&mut prefix).unwrap();
+            assert!(
+                prefix.starts_with(&[0xff, 0xd8])
+                    || prefix.starts_with(b"\x89PNG\r\n\x1a\n")
+                    || prefix.starts_with(b"RIFF")
+                    || prefix.starts_with(b"GIF8"),
+                "{url}: {prefix:?}"
+            );
+            drop(response);
+            transfer.join().unwrap().unwrap();
+        });
+    }
+
+    #[test]
+    #[ignore = "checks public static streams in memory"]
+    fn static_menu_streams_distinct_images() {
+        let sources: Vec<_> = wallpaper_menu(false).collect();
+        assert_eq!(sources.len(), 10);
+        for chunk in sources.chunks(3) {
+            std::thread::scope(|scope| {
+                for &provider in chunk {
+                    scope.spawn(move || {
+                        let name = provider.label(false);
+                        let mut excluded = HashSet::new();
+                        for _ in 0..2 {
+                            let media = find_online_static_media(
+                                provider.id(), 0, WallpaperSort::Random, "", None, &excluded,
+                            ).unwrap_or_else(|e| panic!("{name}: {e}"));
+                            assert!(media.path.is_none() && media.is_image(), "{name}");
+                            assert!(excluded.insert(live_history_key(media.source())), "{name} repeated a URL");
+                            verify_image_stream(media.source(), &media.mime);
+                        }
+                        eprintln!("{name}: two remote images verified");
+                    });
+                }
+            });
+        }
+    }
+
     #[test]
     #[ignore = "requires access to the public wallpaper providers"]
     fn public_wallpaper_providers_return_playable_media() {
@@ -9580,41 +9644,6 @@ mod tests {
             });
         }
 
-        fn verify_image(url: &str, mime: &str) {
-            let server = TcpListener::bind("127.0.0.1:0").unwrap();
-            let client = TcpStream::connect(server.local_addr().unwrap()).unwrap();
-            client
-                .set_read_timeout(Some(Duration::from_secs(25)))
-                .unwrap();
-            let (stream, _) = server.accept().unwrap();
-            std::thread::scope(|scope| {
-                let transfer =
-                    scope.spawn(move || proxy_remote_stream(stream, url, Some("bytes=0-63"), mime));
-                let mut response = BufReader::new(client);
-                let mut header = String::new();
-                loop {
-                    let mut line = String::new();
-                    let size = response.read_line(&mut line).unwrap();
-                    if size == 0 || line == "\r\n" {
-                        break;
-                    }
-                    header.push_str(&line);
-                }
-                assert!(header.contains("Content-Type: image/"), "{url}: {header}");
-                let mut prefix = [0; 12];
-                response.read_exact(&mut prefix).unwrap();
-                assert!(
-                    prefix.starts_with(&[0xff, 0xd8])
-                        || prefix.starts_with(b"\x89PNG\r\n\x1a\n")
-                        || prefix.starts_with(b"RIFF")
-                        || prefix.starts_with(b"GIF8"),
-                    "{url}: {prefix:?}"
-                );
-                drop(response);
-                transfer.join().unwrap().unwrap();
-            });
-        }
-
         let mut static_sources = Vec::new();
         std::thread::scope(|scope| {
             for &choice in wallpaper_provider_choices(true) {
@@ -9634,7 +9663,7 @@ mod tests {
             scope.spawn(|| {
                 let (title, url) =
                     find_from_wallhaven(13, WallpaperSort::Random, "", &[], None, &HashSet::new()).unwrap();
-                verify_image(&url, image_file_mime(&url).unwrap_or("image/jpeg"));
+                verify_image_stream(&url, image_file_mime(&url).unwrap_or("image/jpeg"));
                 assert!(title.starts_with("Wallhaven"));
                 let (title, url) = find_from_wikimedia_search(
                     &wikimedia_category_query(13, false),
@@ -9644,7 +9673,7 @@ mod tests {
                     &HashSet::new(),
                 )
                 .unwrap();
-                verify_image(&url, image_file_mime(&url).unwrap_or("image/jpeg"));
+                verify_image_stream(&url, image_file_mime(&url).unwrap_or("image/jpeg"));
                 assert!(title.starts_with("Wikimedia 4K"));
             });
             scope.spawn(|| {
@@ -9658,14 +9687,14 @@ mod tests {
                 let video = fetch_nasa_media(true, &[], &empty).unwrap();
                 verify_video(video.source(), &video.mime);
                 let image = fetch_nasa_media(false, &[], &empty).unwrap();
-                verify_image(image.source(), &image.mime);
+                verify_image_stream(image.source(), &image.mime);
             });
             scope.spawn(|| {
                 let empty = HashSet::new();
                 let video = fetch_archive_media(true, WallpaperSort::Random, &[], &empty).unwrap();
                 verify_video(video.source(), &video.mime);
                 let image = fetch_archive_media(false, WallpaperSort::Random, &[], &empty).unwrap();
-                verify_image(image.source(), &image.mime);
+                verify_image_stream(image.source(), &image.mime);
             });
         });
         for chunk in static_sources.chunks(4) {
@@ -9673,7 +9702,7 @@ mod tests {
                 for &source in chunk {
                     scope.spawn(move || {
                         let url = source.assets[0].url;
-                        verify_image(url, image_file_mime(url).unwrap_or("image/jpeg"));
+                        verify_image_stream(url, image_file_mime(url).unwrap_or("image/jpeg"));
                     });
                 }
             });

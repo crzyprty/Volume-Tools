@@ -439,6 +439,9 @@ fn render_amp_settings_body(
 fn render_speech_models(
     ui: &mut egui::Ui,
     choices: &mut dubbing::models::Choices,
+    smart: &mut dubbing::models::SmartMatch,
+    source: Option<&str>,
+    target: &str,
     provider: impl FnOnce(&mut egui::Ui),
 ) {
     use dubbing::models::{self, Asr, Mt, Voice};
@@ -448,6 +451,7 @@ fn render_speech_models(
         value: &mut T,
         catalog: &[(T, &str, &str)],
         picks: [T; N],
+        issue: impl Fn(T) -> Option<String>,
     ) {
         // An earlier saved choice remains active until the user replaces it.
         // Keep its label separate from the selectable options.
@@ -495,7 +499,11 @@ fn render_speech_models(
                             ..Default::default()
                         },
                     );
-                    if ui.selectable_label(key == *value, text).clicked() {
+                    let reason = issue(key);
+                    let row = ui.add_enabled(reason.is_none(), egui::Button::selectable(key == *value, text));
+                    if let Some(reason) = reason {
+                        row.on_disabled_hover_text(reason);
+                    } else if row.clicked() {
                         *value = key;
                         ui.close();
                     }
@@ -505,15 +513,57 @@ fn render_speech_models(
             .on_hover_text(tooltip);
     }
     ui.spacing_mut().item_spacing = Vec2::new(12., 2.);
+    let before = *choices;
     ui.columns(2, |cols| {
         cols[0].label(RichText::new("Provider").size(11.5).color(MUTED));
         provider(&mut cols[0]);
-        pick(&mut cols[1], "Speech", &mut choices.asr, Asr::MENU, Asr::PICKS);
+        pick(&mut cols[1], "Speech", &mut choices.asr, Asr::MENU, Asr::PICKS,
+            |asr| models::Choices { asr, ..before }.validate_speech(source).err());
     });
+    if choices.asr != before.asr {
+        smart.apply(choices, source, target);
+    }
+    let matched = *choices;
     ui.add_space(3.);
     ui.columns(2, |cols| {
-        pick(&mut cols[0], "Translate", &mut choices.mt, Mt::MENU, Mt::PICKS);
-        pick(&mut cols[1], "Voice", &mut choices.voice, Voice::MENU, Voice::PICKS);
+        pick(&mut cols[0], "Translate", &mut choices.mt, Mt::MENU, Mt::PICKS, |_| None);
+        pick(&mut cols[1], "Voice", &mut choices.voice, Voice::MENU, Voice::PICKS,
+            |voice| models::Choices { voice, ..matched }.validate_voice(target).err());
+    });
+    smart.keep_mt |= matched.mt != choices.mt;
+    smart.keep_voice |= matched.voice != choices.voice;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.;
+        let toggled = ui.checkbox(&mut smart.enabled, RichText::new("Smart Match").size(11.5))
+            .on_hover_text("Match translation and voice when speech or languages change. Manual choices stay fixed.")
+            .changed();
+        let reset = ui.add_enabled(smart.enabled, egui::Button::new(RichText::new("Rematch").size(11.)).small())
+            .on_hover_text("Replace manual choices with recommendations").clicked();
+        if reset { *smart = Default::default(); }
+        if reset || toggled { smart.apply(choices, source, target); }
+        if smart.enabled && (smart.keep_mt || smart.keep_voice) {
+            let fixed = match (smart.keep_mt, smart.keep_voice) {
+                (true,true) => "Both fixed",
+                (true,false) => "Translate fixed",
+                _ => "Voice fixed",
+            };
+            ui.label(RichText::new(fixed).color(MUTED).size(11.));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let id = ui.id().with("download-size");
+            let key = (*choices, source.map(str::to_owned), target.to_owned(), models::busy());
+            let mut cached = ui.data_mut(|d| d.get_temp::<((models::Choices, Option<String>, String, bool), Option<u64>)>(id));
+            if cached.as_ref().is_none_or(|v| v.0 != key) {
+                cached = Some((key, choices.download_bytes(source, target)));
+                ui.data_mut(|d| d.insert_temp(id, cached.clone().unwrap()));
+            }
+            if let Some(bytes) = cached.and_then(|v| v.1) {
+                let size = if bytes >= 1_000_000_000 { format!("{:.2} GB", bytes as f64 / 1e9) }
+                    else { format!("{} MB", bytes.div_ceil(1_000_000)) };
+                ui.label(RichText::new(format!("Download ~{size}")).size(11.).color(MUTED))
+                    .on_hover_text("Estimated missing files. Save verifies the packages when Update is enabled.");
+            }
+        });
     });
 }
 
@@ -573,10 +623,12 @@ fn render_dubbing_settings_body(
     };
     if previous == Provider::Local {
         let before = settings.local;
-        render_speech_models(ui, &mut settings.local, |ui| {
+        let old_smart = settings.smart;
+        let spoken = (source != SOURCE_LANGUAGE_AUTO).then_some(source.as_str());
+        render_speech_models(ui, &mut settings.local, &mut settings.smart, spoken, target, |ui| {
             provider_picker(ui, &mut settings.provider);
         });
-        if previous != settings.provider || before != settings.local {
+        if previous != settings.provider || before != settings.local || old_smart != settings.smart {
             *status = None;
         }
         if previous != settings.provider {
@@ -664,7 +716,7 @@ fn render_dubbing_settings_body(
             Provider::Microsoft => (&mut settings.microsoft_api_key, "API key"),
             provider => {
                 let Some(chat) = settings.chat_settings_mut(provider) else { return };
-                (&mut chat.api_key, "API key")
+                (&mut chat.api_key, if provider == Provider::HuggingFace { "HF token" } else { "API key" })
             }
         };
         caption(ui, label);
@@ -718,6 +770,10 @@ fn render_dubbing_settings_body(
                         key: key.to_owned(),
                     });
                     model(left, request, &mut chat.model, hint);
+                    if provider == Provider::HuggingFace {
+                        caption(right, "Inference Providers permission");
+                        right.hyperlink_to("Create token", "https://huggingface.co/settings/tokens");
+                    }
                 }
             }
         }
@@ -3581,6 +3637,11 @@ impl VolumeToolsApp {
                                             #[cfg(windows)]
                                             {
                                                 save_source_language(&self.source_language);
+                                                let cfg = &mut self.translation_settings;
+                                                if cfg.provider == dubbing::TranslationProvider::Local {
+                                                    let src = (self.source_language != SOURCE_LANGUAGE_AUTO).then_some(self.source_language.as_str());
+                                                    cfg.smart.apply(&mut cfg.local, src, &self.target_language);
+                                                }
                                                 self.translator_settings_status = None;
                                             }
                                         }
@@ -3632,6 +3693,11 @@ impl VolumeToolsApp {
                                             #[cfg(windows)]
                                             {
                                                 save_target_language(&self.target_language);
+                                                let cfg = &mut self.translation_settings;
+                                                if cfg.provider == dubbing::TranslationProvider::Local {
+                                                    let src = (self.source_language != SOURCE_LANGUAGE_AUTO).then_some(self.source_language.as_str());
+                                                    cfg.smart.apply(&mut cfg.local, src, &self.target_language);
+                                                }
                                                 self.translator_settings_status = None;
                                             }
                                         }
@@ -9793,7 +9859,7 @@ mod tests {
         let inner_width = APP_CARD_WIDTH - 30.0;
         let inner_height = DISPLAY_DUBBING_CARD_HEIGHT - 16.0;
         let mut settings = dubbing::TranslationSettings::default();
-        for provider in [dubbing::TranslationProvider::Custom, dubbing::TranslationProvider::Local] {
+        for provider in [dubbing::TranslationProvider::Custom, dubbing::TranslationProvider::HuggingFace, dubbing::TranslationProvider::Local] {
             settings.provider = provider;
             settings.custom_endpoint = "https://example.invalid/v1/chat/completions".to_owned();
             settings.custom_api_key = "secret".to_owned();
@@ -9852,7 +9918,7 @@ mod tests {
                     egui::Shape::Text(text) => Some(text.galley.text()),
                     _ => None,
                 }).collect();
-                for label in ["Provider", "Speech", "Translate", "Voice", "Save"] {
+                for label in ["Provider", "Speech", "Translate", "Voice", "Smart Match", "Rematch", "Save"] {
                     assert!(labels.contains(&label), "Missing {label} in {labels:?}");
                 }
                 assert!(!labels.contains(&"All models"));

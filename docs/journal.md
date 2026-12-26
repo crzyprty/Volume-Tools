@@ -2,6 +2,23 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 26 Aralık 2026 · 1.3.19 Smart Match, Hugging Face ve çevrim içi duvar kâğıtları
+
+**Başlangıç** — git fetch origin, status ve log ile 3e1cf78 doğrulandı. Önceki Actions bekliyordu. Yerel Mixkit kodu ve eski günlük kayıtları korundu, bu commit dışında tutuldu. Yerel kurulum bu Mixkit değişikliğini de içeriyor.
+
+**Dublaj** — src/main.rs, src/dubbing.rs ve src/dubbing altındaki smart_match, models, phonemizer, translate ve tests güncellendi. Speech 20, Translate 10, Voice 10. Smart Match varsayılan açık. Speech ve dil değişikliklerinde donanıma göre öneri üretir. Elle değiştirilen iki alanı ayrı tutar. Rematch sabitlemeyi kaldırır. Dosya boyutları üzerinden yaklaşık eksik paket boyutu gösterilir. Save ile sadece seçili modeller ve gerekli bağımlılıkları indirilir. Qwen için Whisper yedeği gereklidir. 20 adayın model kartları incelendi ve yerel değerlendirme hazırlandı. Yeni motor eklenmedi.
+
+**Sağlayıcı** — Hugging Face üçüncü sıraya geldi. 11 sağlayıcı, ayrı korunan anahtar, model ve izin bağlantısı. Resmî Inference Providers belgeleri ile model listesinden Qwen/Qwen3.5-9B kontrol edildi. Harici ücretli istek yapılmadı. Sahte yanıtlarla hedef ve kimlik doğrulama başlığı sınandı. README, yardım, gizlilik, qa/web/help.spec.js, Cargo paketleri, kilitleri, build.rs ile Inno sürümü güncellendi.
+
+**Duvar kâğıdı** — src/wallpaper.rs içinde Static menüsü yeniden düzenlendi. Her iki modda Wikimedia var. NSF statik menüden çıkarıldı. WallpaperHub, Kaboompics ve Free Nature Stock ilk ağ kontrolünde HTTP 403 döndürdü. İlk tam dosya denemesi kullanıcı isteğiyle durduruldu ve 17 geçici test resmi silindi. Çevrim içi oynatma dosya tabanlı Windows yoluna düşmüyor. Yeni ağ testi yalnızca bellekte farklı adresler, görüntü başlıkları ve no-store kontrolü yapar. Tüm kategoriler ve uzun süreli masaüstü oynatma sınanmadı.
+
+**Test ve paket** — .agents/qa.ps1 prepare, scripts/prepare-ort.ps1, rust, npm ci --ignore-scripts ve web geçti. Son Rust sonucu 503 geçti, 69 atlandı. Chrome 6/6. cargo test --locked --bin volume-tools window_fit ile 3/3, static_menu_ -- --include-ignored --nocapture ile 2/2 ve 10 kaynaktan 20 ayrı görsel adresi doğrulandı. .agents/qa.ps1 setup ve scripts/build-setup.cmd geçti. Kullanılmayan kod uyarıları var. DSP ve RAW denetimleri geçti. Get-AuthenticodeSignature ve Get-FileHash ile 1.3.19.0 kurulumları denetlendi.
+
+- VolumeTools-Setup.exe imzasız, SHA-256 DCE100D0008715DD66D10C80BD7DAE8384E255EB5ADDB561A755E3F595591C9A
+- VolumeTools-Setup-Test.exe yerel test imzası geçerli, SHA-256 7EA2554ECD76CD31D12814E9D3C5951BEBE9CE57B9F193EB109D83B4F1EC698E
+
+**Sonraki adım** — git diff --cached --check, push, fetch ve uzak ağaç karşılaştırması sonrası Windows Actions sonucunu izleyin. Gerçek cihazda dil geçişleri ve gecikme ölçülmeli.
+
 ## 26 Aralık 2026 · 1.3.18 OpenRouter ve tek OPUS seçimi
 
 **Başlangıç** — git fetch origin, status ve log ile 4071e9d doğrulandı. Önceki Actions devam ediyordu. Yerel Mixkit kodu ve eski günlük kayıtları korundu, yeni commit dışında tutuldu. Yerel kurulum bu Mixkit değişikliğini de içeriyor.

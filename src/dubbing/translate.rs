@@ -75,7 +75,7 @@ pub(super) fn translate_text(
                 provider,
             )
         }
-        OpenRouter | OpenAi | Groq | Mistral | DeepSeek => {
+        HuggingFace | OpenRouter | OpenAi | Groq | Mistral | DeepSeek => {
             let i = provider.chat_index().ok_or("Unknown provider")?;
             let chat = &cfg.chat[i];
             translate_chat(

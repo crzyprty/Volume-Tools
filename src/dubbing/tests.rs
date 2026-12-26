@@ -11,14 +11,14 @@ fn stopped_session_cannot_publish_late_status() {
 }
 #[test]
 fn saved_provider_labels_round_trip() {
-    assert_eq!(TranslationProvider::SERVICES.len(), 10);
+    assert_eq!(TranslationProvider::SERVICES.len(), 11);
     let mut labels = std::collections::HashSet::new();
     assert_eq!(
         TranslationProvider::SERVICES
             .iter()
             .filter(|provider| provider.requires_api_key())
             .count(),
-        8
+        9
     );
     for provider in TranslationProvider::SERVICES {
         assert!(labels.insert(provider.label()));
@@ -40,6 +40,7 @@ fn saved_provider_labels_round_trip() {
         TranslationProvider::from_registry("Google Cloud Translation"),
         TranslationProvider::Local
     );
+    assert_eq!(TranslationProvider::SERVICES[2], TranslationProvider::HuggingFace);
     assert_eq!(TranslationProvider::SERVICES[1], TranslationProvider::OpenRouter);
     assert_eq!(
         TranslationProvider::from_registry("Auto (online)"),
@@ -708,8 +709,12 @@ pub(super) fn provider_fixture() -> Option<&'static ureq::Agent> {
                     r#"[{"translations":[{"text":"Merhaba"}]}]"#),
                 DeepL => ("api.deepl.com", Some(("Authorization","DeepL-Auth-Key fixture")),
                     r#"{"translations":[{"text":"Merhaba"}]}"#),
-                OpenRouter | OpenAi | Mistral | Groq | DeepSeek | Custom => {
+                HuggingFace | OpenRouter | OpenAi | Mistral | Groq | DeepSeek | Custom => {
                     let host = match provider {
+                        HuggingFace => {
+                            assert_eq!(url.path(), "/v1/chat/completions");
+                            "router.huggingface.co"
+                        }
                         OpenRouter => "openrouter.ai", OpenAi => "api.openai.com", Mistral => "api.mistral.ai", Groq => "api.groq.com",
                         DeepSeek => "api.deepseek.com", Custom => "example.invalid", _=>unreachable!(),
                     };

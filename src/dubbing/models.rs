@@ -159,16 +159,8 @@ impl Asr {
         Self::Moonshine,
     ];
 
-    // Keep large multilingual downloads opt-in.
-    const PREFETCH: [Self; 6] = [
-        Self::Small,
-        Self::Omni,
-        Self::Sense,
-        Self::Moonshine,
-        Self::FastConformer,
-        Self::Dolphin,
-    ];
 }
+include!("smart_match.rs");
 impl Mt {
     pub const PICKS: [Self; 10] = [
         Self::Hy7,
@@ -440,6 +432,12 @@ impl Choices {
                 p.source, p.target
             ));
         }
+        self.validate_speech(source)?;
+        self.validate_voice(target)
+    }
+
+    pub(crate) fn validate_speech(self, source: Option<&str>) -> Result<(), String> {
+        let pair = self.mt.pair();
         if self.asr.english_only()
             && source
                 .or_else(|| pair.map(|p| p.source))
@@ -458,6 +456,10 @@ impl Choices {
                 ));
             }
         }
+        Ok(())
+    }
+
+    pub(crate) fn validate_voice(self, target: &str) -> Result<(), String> {
         if self.voice.pokka() {
             super::pokka::validate(self.voice, target)?;
         }
@@ -929,51 +931,35 @@ pub fn sync_all() -> Result<(PathBuf, PathBuf), String> {
     let vad = install_vad(&cache)?;
 
     // Online translators still use hardware-selected local speech recognition.
-    let choices = selected().unwrap_or(Choices {
-        asr: Asr::Auto,
-        ..Default::default()
-    });
-    let mut failure = None;
-    let mut attempt = |job: &dyn Fn() -> Result<(), String>| -> Result<(), String> {
+    let local = selected();
+    let asr = local.map_or(Asr::Auto, |c| c.asr);
+    let checkpoint = || {
         if !enabled() || RECHECK.load(Ordering::Acquire) {
-            return Err("Sync interrupted".into());
-        }
-        if let Err(error) = job() {
-            failure.get_or_insert(error);
+            return Err("Sync interrupted".to_string());
         }
         Ok(())
     };
-    let speech = |asr: Asr| {
-        if let Some(pack) = asr.archive() {
-            return pack.install().map(|_| ());
-        }
+    checkpoint()?;
+    let speech = if let Some(pack) = asr.archive() {
+        pack.install()?
+    } else {
         let model = asr.whisper().ok_or("Unknown speech model")?;
         let _lock = lock(&cache)?;
-        ensure_cached(&cache, model, find_existing(&folders(&cache), model)).map(|_| ())
+        ensure_cached(&cache, model, find_existing(&folders(&cache), model))?
     };
-    // Prioritize the saved route, including any legacy package it still uses.
-    attempt(&|| speech(choices.asr))?;
-    if choices.asr == Asr::QwenLarge {
-        attempt(&|| sync_pack(QDIR_LARGE, &QWEN_LARGE))?;
+    if let Some((dir, files)) = asr.qwen_pack() {
+        checkpoint()?;
+        sync_pack(dir, files)?;
     }
-    let (name, files) = choices.mt.pack();
-    attempt(&|| sync_pack(name, files))?;
-    attempt(&|| sync_voice(choices.voice))?;
-    attempt(&|| sync_pack(QDIR, &QWEN))?;
-    for voice in Voice::PICKS.into_iter().filter(|v| !v.pokka() && *v != choices.voice) {
-        attempt(&|| sync_voice(voice))?;
-    }
-    for asr in Asr::PREFETCH {
-        if asr != choices.asr {
-            attempt(&|| speech(asr))?;
-        }
-    }
-    if let Some(error) = failure {
-        return Err(error);
+    if let Some(choices) = local {
+        checkpoint()?;
+        let (name, files) = choices.mt.pack();
+        sync_pack(name, files)?;
+        checkpoint()?;
+        sync_voice(choices.voice)?;
     }
     report("");
-    let whisper = find_existing(&folders(&cache), &SMALL_Q5).ok_or("Missing Whisper Small Q5")?;
-    Ok((whisper, vad))
+    Ok((speech, vad))
 }
 
 fn find_existing(folders: &[PathBuf], model: &Model) -> Option<PathBuf> {
@@ -1211,7 +1197,7 @@ mod tests {
             assert_eq!(serde_json::from_str::<Asr>(&serde_json::to_string(&id).unwrap()).unwrap(), id);
         }
         assert_eq!(Asr::PICKS[0], Asr::QwenLarge);
-        assert!(Asr::PREFETCH.iter().all(|id| Asr::PICKS.contains(id)));
+        assert!(Asr::PICKS.contains(&Asr::Small));
         for id in Asr::PICKS {
             assert!(id.archive().is_some() || id.whisper().is_some());
         }

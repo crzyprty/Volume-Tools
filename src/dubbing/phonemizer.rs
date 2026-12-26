@@ -42,6 +42,10 @@ const FILES: [(&str, &str, u64, &str); 4] = [
         "a630f67f4a82b6689e4178bf81d362d945522dd907b2a92cb43cebf72c83a06f",
     ),
 ];
+pub(super) fn missing_bytes(base: &Path) -> u64 {
+    if base.join(DIR).join(EXE).is_file() { 0 } else { PACKAGE.bytes }
+}
+
 const REPAIR: &str = "Piper phonemizer unavailable. Save to download or repair.";
 
 // Never trust the model cache's timestamp shortcut for executable files.

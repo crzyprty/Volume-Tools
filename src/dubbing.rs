@@ -40,6 +40,7 @@ pub enum TranslationProvider {
     #[default]
     Local,
     OpenRouter,
+    HuggingFace,
     AiStudio,
     DeepL,
     Microsoft,
@@ -51,9 +52,10 @@ pub enum TranslationProvider {
 }
 
 impl TranslationProvider {
-    pub const SERVICES: [Self; 10] = [
+    pub const SERVICES: [Self; 11] = [
         Self::Local,
         Self::OpenRouter,
+        Self::HuggingFace,
         Self::AiStudio,
         Self::DeepL,
         Self::Microsoft,
@@ -67,6 +69,7 @@ impl TranslationProvider {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Local => "Local",
+            Self::HuggingFace => "Hugging Face",
             Self::OpenRouter => "OpenRouter",
             Self::AiStudio => "Google AI Studio",
             Self::DeepL => "DeepL",
@@ -92,6 +95,7 @@ impl TranslationProvider {
     fn from_registry(value: &str) -> Self {
         match value.to_ascii_lowercase().as_str() {
             "local" => Self::Local,
+            "hugging face" | "huggingface" => Self::HuggingFace,
             "openrouter" => Self::OpenRouter,
             "google" | "gemini" | "google ai studio" | "ai studio" | "google gemini" => Self::AiStudio,
             "deepl" => Self::DeepL,
@@ -114,7 +118,14 @@ struct ChatEndpoint {
     default_model: &'static str,
 }
 
-const CHAT_ENDPOINTS: [ChatEndpoint; 5] = [
+const CHAT_ENDPOINTS: [ChatEndpoint; 6] = [
+    ChatEndpoint {
+        provider: TranslationProvider::HuggingFace,
+        base: "https://router.huggingface.co/v1",
+        key_value: "HuggingFaceTranslationKeyProtected",
+        model_value: "HuggingFaceTranslationModel",
+        default_model: "Qwen/Qwen3.5-9B",
+    },
     ChatEndpoint {
         provider: TranslationProvider::OpenRouter,
         base: "https://openrouter.ai/api/v1",
@@ -162,6 +173,7 @@ pub struct ChatSettings {
 pub struct TranslationSettings {
     pub provider: TranslationProvider,
     pub local: models::Choices,
+    pub smart: models::SmartMatch,
     pub gemini_api_key: String,
     pub gemini_model: String,
     pub deepl_api_key: String,
@@ -187,6 +199,7 @@ impl Default for TranslationSettings {
         Self {
             provider: TranslationProvider::Local,
             local: Default::default(),
+            smart: Default::default(),
             gemini_api_key: String::new(),
             gemini_model: DEFAULT_GEMINI_MODEL.to_string(),
             deepl_api_key: String::new(),
@@ -298,6 +311,7 @@ pub fn get_translation_settings() -> TranslationSettings {
     };
     TranslationSettings {
         local: models::Choices::read(&key),
+        smart: models::SmartMatch::read(&key),
         provider: key
             .get_value::<String, _>(TRANSLATION_PROVIDER_VALUE)
             .map(|value| TranslationProvider::from_registry(&value))
@@ -350,6 +364,7 @@ fn validate_provider(settings: &TranslationSettings) -> Result<(), String> {
             microsoft_region(&settings.microsoft_region)?;
         }
         provider @ (TranslationProvider::OpenAi
+        | TranslationProvider::HuggingFace
         | TranslationProvider::OpenRouter
         | TranslationProvider::Groq
         | TranslationProvider::Mistral
@@ -521,6 +536,7 @@ pub fn save_translation_settings(settings: &TranslationSettings) -> Result<(), S
     }
     if settings.provider == TranslationProvider::Local {
         settings.local.save(&key)?;
+        settings.smart.save(&key)?;
     }
     key.set_value(TRANSLATION_PROVIDER_VALUE, &settings.provider.label())
         .map_err(|error| format!("Could not save translator: {error}"))?;
