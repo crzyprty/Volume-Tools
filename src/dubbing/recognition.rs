@@ -91,6 +91,14 @@ impl Recognizer {
         r.try_gpu();
         Ok(r)
     }
+    fn gpu_label(&self) -> &'static str {
+        if self.choice == models::Asr::QwenLarge {
+            "Qwen3-ASR 1.7B · GPU"
+        } else {
+            "Qwen3-ASR 0.6B · GPU"
+        }
+    }
+
     fn try_gpu(&mut self) {
         // Never block the speech queue on GPU initialization or weight verification.
         if let Some(rx) = &self.gpu_start {
@@ -104,7 +112,7 @@ impl Recognizer {
                 Ok(Some(worker)) => {
                     self.qwen = Some(worker);
                     self.next_gpu_check = None;
-                    models::engine("Qwen3-ASR 0.6B · GPU");
+                    models::engine(self.gpu_label());
                 }
                 Ok(None) => self.next_gpu_check = Some(Instant::now() + Duration::from_secs(5)),
                 Err(_) => {
@@ -120,10 +128,11 @@ impl Recognizer {
         self.next_gpu_check = None;
         let (tx, rx) = std::sync::mpsc::channel();
         let active = self.active.clone();
+        let choice = self.choice;
         if std::thread::Builder::new()
             .name("dub-gpu-start".into())
             .spawn(move || {
-                let _ = tx.send(qwen::Worker::open(&active));
+                let _ = tx.send(qwen::Worker::open(&active, choice));
             })
             .is_ok()
         {
@@ -163,7 +172,7 @@ impl Recognizer {
         if let Some(worker) = &self.qwen {
             match worker.read(&audio, selected, &self.active) {
                 Ok(Some((text, source))) if !noise(&text) => {
-                    models::engine("Qwen3-ASR 0.6B · GPU");
+                    models::engine(self.gpu_label());
                     let (gender, _) = detect_voice_pitch_gender(&audio, 16000.);
                     return Ok(Some((text, source, matches!(gender, VoiceGender::Male))));
                 }
@@ -189,6 +198,9 @@ impl Recognizer {
                     return Err(format!("Unsupported spoken language: {source}"));
                 }
                 let stream = engine.create_stream();
+                if self.choice == models::Asr::Cohere {
+                    stream.set_option("language", &models::language_code(source));
+                }
                 // VAD benefits from fast leveling. The recognizer needs the
                 // original consonant/vowel balance and context at both edges.
                 let utterance = offline_utterance(original);
@@ -409,4 +421,43 @@ fn split_utf8_survives_every_boundary() {
         decode_segments("I\u{307}stanbul".as_bytes()),
         "\u{130}stanbul"
     );
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "Requires the three multilingual ONNX packs in VT_TEST_OFFLINE_MODELS"]
+fn multilingual_packs_decode_reference_speech() {
+    use models::Asr;
+    // Recent Cargo versions can link the test into a different directory from OUT_DIR.
+    // Load the packaged runtime before the Windows loader can select the system DLL.
+    let exe = std::env::current_exe().unwrap();
+    if !exe.with_file_name("onnxruntime.dll").exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let child = dir.path().join("speech-test.exe");
+        std::fs::copy(&exe, &child).unwrap();
+        for name in ["onnxruntime.dll", "onnxruntime_providers_shared.dll"] {
+            let runtime = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/inference").join(name);
+            std::fs::copy(runtime, dir.path().join(name)).unwrap();
+        }
+        let status = std::process::Command::new(child)
+            .args(["multilingual_packs_decode_reference_speech", "--ignored", "--nocapture"])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let reference = Asr::Cohere
+        .archive().unwrap().ready().unwrap().join("test_wavs/en.wav");
+    let mut reader = hound::WavReader::open(reference).unwrap();
+    assert_eq!(reader.spec().sample_rate, 16_000);
+    let pcm: Vec<_> = reader.samples::<i16>()
+        .map(|sample| f32::from(sample.unwrap()) / 32768.0)
+        .collect();
+    for id in [Asr::OmniLarge, Asr::ParakeetV3, Asr::Cohere] {
+        eprintln!("Checking {id:?}");
+        let mut engine = Recognizer::open_choice(Arc::new(AtomicBool::new(true)), id).unwrap();
+        let (text, lang, _) = engine.read(&pcm, Some("en")).unwrap().expect("missing speech");
+        assert_eq!(lang, "en");
+        assert!(text.split_whitespace().count() >= 3, "{id:?}");
+    }
 }

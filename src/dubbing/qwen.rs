@@ -59,8 +59,8 @@ impl Drop for Worker {
     }
 }
 impl Worker {
-    pub fn open(active: &AtomicBool) -> Result<Option<Self>, String> {
-        let Some(dir) = models::qwen_dir() else {
+    pub fn open(active: &AtomicBool, choice: models::Asr) -> Result<Option<Self>, String> {
+        let Some(dir) = models::qwen_dir(choice) else {
             return Ok(None);
         };
         let exe = models::worker_path().ok_or("GPU worker not installed")?;

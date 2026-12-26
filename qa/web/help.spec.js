@@ -19,7 +19,7 @@ for (const file of ['faq', 'privacy']) {
         'without processing system audio', 'main 3D Sound switch', 'gear in the upper-right',
         'Amp controls restoration', '316.23× (about +50 dB)', 'live output has no limiter',
         'reduce the slider manually', 'Piper voices also download a verified 62 MB',
-        'BOOST INACTIVE', 'Provider has ten options', 'ten choices each for Speech, Translate and Voice',
+        'BOOST INACTIVE', 'Provider has ten options', '20 Speech models and ten choices each for Translate and Voice',
         'Duck lowers the original audio', '0.75× to 2.00×', '6.8 GB',
         'PolyForm Shield 1.0.0', 'Earlier MIT grants remain valid', 'SysVAD driver uses MS-PL',
         'Shared WASAPI is tried first', 'fallback if supported', 'Code 52', 'low device volume'

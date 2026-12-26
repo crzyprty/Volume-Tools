@@ -15,7 +15,19 @@ pub(super) fn recognizer(choice: Asr, dir: &Path) -> Result<OfflineRecognizer, S
     model.tokens = path("tokens.txt");
     let file = path(pack.file);
     match choice {
-        Asr::Omni => model.omnilingual.model = file,
+        Asr::Omni | Asr::OmniLarge => model.omnilingual.model = file,
+        Asr::ParakeetV3 => {
+            model.transducer.encoder = file;
+            model.transducer.decoder = path("decoder.int8.onnx");
+            model.transducer.joiner = path("joiner.int8.onnx");
+            model.model_type = Some("nemo_transducer".into());
+        }
+        Asr::Cohere => {
+            model.cohere_transcribe.encoder = file;
+            model.cohere_transcribe.decoder = path("decoder.int8.onnx");
+            model.cohere_transcribe.use_punct = true;
+            model.cohere_transcribe.use_itn = true;
+        }
         Asr::Sense => {
             model.sense_voice.model = file;
             model.sense_voice.language = Some("auto".into());

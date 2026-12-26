@@ -1,4 +1,104 @@
 // Pinned sherpa-onnx release assets. The package ID is independent of menu order.
+const OMNI_LARGE: Archive = Archive {
+    label: "Omnilingual 1B v2",
+    details: "1,600+ langs · Set source · 787 MB",
+    languages: "*",
+    files: &[
+        (
+            "model.int8.onnx",
+            1032239439,
+            "8af72da192fc2c8567c328d4f8059bdf47f182a0369077893c295ef39740c637",
+        ),
+        (
+            "tokens.txt",
+            90630,
+            "7d99997ef207ff14c2cfe825f2aa037528ea250113cc3c6392bfe49326884ba6",
+        ),
+    ],
+    folder: "sherpa-onnx-omnilingual-asr-1600-languages-1B-ctc-v2-int8-2026-02-05",
+    file: "model.int8.onnx",
+    download: Model {
+        name: "sherpa-onnx-omnilingual-asr-1600-languages-1B-ctc-v2-int8-2026-02-05.tar.bz2",
+        bytes: 787296506,
+        sha256: "f4deae6e6cbf4ca785b89eaa3836156581208bf977ea2e6d7ae84d7efcfc3a40",
+        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-omnilingual-asr-1600-languages-1B-ctc-v2-int8-2026-02-05.tar.bz2",
+    },
+};
+const PARAKEET_V3: Archive = Archive {
+    label: "Parakeet TDT 0.6B v3",
+    details: "25 languages · Set source · 488 MB",
+    languages: "bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk",
+    files: &[
+        (
+            "decoder.int8.onnx",
+            11845274,
+            "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5",
+        ),
+        (
+            "encoder.int8.onnx",
+            42455691,
+            "d3b34b1c10a55f1346d8d7d9ab20e162ecda65dc128c3eb46cc80580d5e126ec",
+        ),
+        (
+            "encoder.int8.weights",
+            610897920,
+            "20ae5418d9d0a91e0ebe711d1c308dc01b63995aa7e46da42ab2b4e53106e98f",
+        ),
+        (
+            "joiner.int8.onnx",
+            6355277,
+            "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98",
+        ),
+        (
+            "tokens.txt",
+            93939,
+            "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+        ),
+    ],
+    folder: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+    file: "encoder.int8.onnx",
+    download: Model {
+        name: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+        bytes: 488140948,
+        sha256: "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d",
+        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+    },
+};
+const COHERE: Archive = Archive {
+    label: "Cohere Transcribe",
+    details: "14 languages · Set source · 1.70 GB",
+    languages: "ar de el en es fr it ja ko nl pl pt vi zh",
+    files: &[
+        (
+            "decoder.int8.onnx",
+            153250705,
+            "8372ca6c8ff4db8b916ca3592f5c757a715e691b9edec751ba19b29fc854baf9",
+        ),
+        (
+            "encoder.int8.onnx",
+            3090822,
+            "cf704f8cfa90e3f0a76f9ffc05998bdf00ba9ae983192c14a85a3a5eb008b367",
+        ),
+        (
+            "encoder.int8.onnx.data",
+            2731503072,
+            "bcf1b7148c8518ae52df1ad2d2fc2b4e89261ea23e6c874eef1d9f55bcbaa4a3",
+        ),
+        (
+            "tokens.txt",
+            207437,
+            "013ede043ae2480e3a9205cc34550d9686100cc682bacc90f702facdfbb93035",
+        ),
+    ],
+    folder: "sherpa-onnx-cohere-transcribe-14-lang-int8-2026-04-01",
+    file: "encoder.int8.onnx",
+    download: Model {
+        name: "sherpa-onnx-cohere-transcribe-14-lang-int8-2026-04-01.tar.bz2",
+        bytes: 1699791751,
+        sha256: "bd582588d50685a795dcd2807ab77e11361b8312d96c53884682def45ab4206d",
+        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-cohere-transcribe-14-lang-int8-2026-04-01.tar.bz2",
+    },
+};
 const OMNI: Archive = Archive {
     label: "Omnilingual ASR 300M",
     details: "Multilingual · Set source · 292 MB",
@@ -407,6 +507,9 @@ const IRINA: Archive = Archive {
 impl Asr {
     pub(super) fn archive(self) -> Option<&'static Archive> {
         match self {
+            Self::OmniLarge => Some(&OMNI_LARGE),
+            Self::ParakeetV3 => Some(&PARAKEET_V3),
+            Self::Cohere => Some(&COHERE),
             Self::Omni => Some(&OMNI),
             Self::Sense => Some(&SENSE),
             Self::Moonshine => Some(&MOONSHINE),

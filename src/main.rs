@@ -442,15 +442,15 @@ fn render_speech_models(
     provider: impl FnOnce(&mut egui::Ui),
 ) {
     use dubbing::models::{self, Asr, Mt, Voice};
-    fn pick<T: Copy + PartialEq>(
+    fn pick<T: Copy + PartialEq, const N: usize>(
         ui: &mut egui::Ui,
         label: &str,
         value: &mut T,
         catalog: &[(T, &str, &str)],
-        picks: [T; 10],
+        picks: [T; N],
     ) {
         // An earlier saved choice remains active until the user replaces it.
-        // Keep its label separate from the ten selectable options.
+        // Keep its label separate from the selectable options.
         let title = catalog.iter().find(|row| row.0 == *value).unwrap();
         let mut tooltip = format!("{}\n{}", title.1, title.2);
         if !picks.contains(value) {
@@ -518,6 +518,19 @@ fn render_speech_models(
 }
 
 #[cfg(windows)]
+fn paste_menu(field: &egui::Response, value: &mut String) {
+    field.context_menu(|ui| {
+        if ui.button("Paste").clicked() {
+            if let Some(text) = wallpaper::get_clipboard_text() {
+                *value = text;
+                field.request_focus();
+            }
+            ui.close();
+        }
+    });
+}
+
+#[cfg(windows)]
 fn render_dubbing_settings_body(
     ui: &mut egui::Ui,
     settings: &mut dubbing::TranslationSettings,
@@ -544,6 +557,7 @@ fn render_dubbing_settings_body(
                 .hint_text(hint)
                 .password(secret),
         );
+        paste_menu(&edit, value);
         edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
     }
 
@@ -1648,10 +1662,11 @@ impl TranslationModelList {
                     let retry_w = 50.0;
                     let gap = ui.spacing().item_spacing.x;
                     ui.add_space(((ui.available_width() - row_width) / 2.0).max(0.0));
-                    ui.add_sized(
+                    let edit = ui.add_sized(
                         [(row_width - retry_w - gap).max(80.0), 20.0],
                         egui::TextEdit::singleline(model).hint_text("Model ID"),
                     );
+                    paste_menu(&edit, model);
                     if ui
                         .add_sized([retry_w, 20.0], egui::Button::new("Retry"))
                         .clicked()
@@ -1669,10 +1684,11 @@ impl TranslationModelList {
                 } else {
                     "Loading models (or type model ID)"
                 };
-                ui.add_sized(
+                let edit = ui.add_sized(
                     [260.0_f32.min(ui.available_width()), 20.0],
                     egui::TextEdit::singleline(model).hint_text(hint),
                 );
+                paste_menu(&edit, model);
                 !model.trim().is_empty() || self.request.is_none()
             }
         }
@@ -3913,14 +3929,7 @@ impl VolumeToolsApp {
                 if focus {
                     field.request_focus();
                 }
-                field.context_menu(|ui| {
-                    if ui.button("Paste").clicked() {
-                        if let Some(text) = wallpaper::get_clipboard_text() {
-                            *value = text;
-                        }
-                        ui.close();
-                    }
-                });
+                paste_menu(&field, value);
                 ui.add_sized([button_width, 22.0], egui::Button::new("Add"))
                     .clicked()
                     || (field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)))

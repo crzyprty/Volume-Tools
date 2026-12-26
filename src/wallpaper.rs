@@ -742,6 +742,7 @@ fn find_from_wallhaven(
     api_key: &str,
     history: &[String],
     previous: Option<&str>,
+    excluded: &HashSet<String>,
 ) -> Result<(String, String), String> {
     let (query, categories) = match category
         .checked_sub(WALLHAVEN_CATEGORY_START)
@@ -826,6 +827,7 @@ fn find_from_wallhaven(
         if sort == WallpaperSort::Random {
             page_candidates.shuffle(&mut rand::thread_rng());
         }
+        page_candidates.retain(|(url, _)| !excluded.contains(&live_history_key(url)));
         let mut fresh: Vec<(String, String)> = page_candidates
             .iter()
             .filter(|(url, title)| {
@@ -879,7 +881,7 @@ fn fetch_from_wallhaven(
     history: &[String],
     previous: Option<&str>,
 ) -> Result<(Vec<u8>, String, String), String> {
-    let (title, url) = find_from_wallhaven(category, sort, api_key, history, previous)?;
+    let (title, url) = find_from_wallhaven(category, sort, api_key, history, previous, &HashSet::new())?;
     let bytes = download_wallpaper_image(&url)?;
     Ok((bytes, title, url))
 }
@@ -950,6 +952,7 @@ fn find_from_pixabay(
     api_key: &str,
     history: &[String],
     previous: Option<&str>,
+    excluded: &HashSet<String>,
 ) -> Result<(String, String), String> {
     if api_key.trim().is_empty() {
         return Err("Enter a Pixabay API key".to_string());
@@ -975,7 +978,7 @@ fn find_from_pixabay(
             .map_err(|e| wallpaper_api_error("Pixabay", e))?;
         let body: serde_json::Value = serde_json::from_reader(resp.into_reader())
             .map_err(|e| format!("Pixabay json error: {e}"))?;
-        let page_candidates: Vec<(String, String)> = pixabay_hits(&body, sort)
+        let mut page_candidates: Vec<(String, String)> = pixabay_hits(&body, sort)
             .into_iter()
             .filter_map(|hit| {
                 let url = hit["largeImageURL"].as_str()?;
@@ -994,6 +997,7 @@ fn find_from_pixabay(
             }
             break;
         }
+        page_candidates.retain(|(url, _)| !excluded.contains(&live_history_key(url)));
         let mut fresh: Vec<(String, String)> = page_candidates
             .iter()
             .filter(|(url, title)| {
@@ -1031,7 +1035,7 @@ fn fetch_from_pixabay(
     history: &[String],
     previous: Option<&str>,
 ) -> Result<(Vec<u8>, String, String), String> {
-    let (title, url) = find_from_pixabay(category, sort, api_key, history, previous)?;
+    let (title, url) = find_from_pixabay(category, sort, api_key, history, previous, &HashSet::new())?;
     let bytes = download_wallpaper_image(&url)?;
     Ok((bytes, title, url))
 }
@@ -1058,31 +1062,31 @@ fn find_online_static_media(
                     return Ok(online_image_media(item.url, item.title));
                 }
             }
-            Err(error) if category_id != 0 => return Err(error),
+            Err(error) if catalogs::find(false, provider).is_none() => return Err(error),
             Err(_) => {}
         }
     }
     if let Some(source) = catalogs::find(false, provider) {
         let asset = source
-            .candidates(category_id, &history, excluded)
+            .rotation_candidates(category_id, &history, excluded)
             .into_iter()
             .next()
-            .ok_or_else(|| format!("No usable images from {} in this category", source.name))?;
+            .ok_or_else(|| format!("No other images available from {} right now", source.name))?;
         return Ok(online_image_media(
             asset.url.to_owned(),
-            source.title(asset),
+            source.rotation_title(category_id, asset),
         ));
     }
 
     let media = match provider {
         0 => {
             let (title, url) =
-                find_from_wallhaven(category_id, sort, api_key, &history, previous_title)?;
+                find_from_wallhaven(category_id, sort, api_key, &history, previous_title, excluded)?;
             online_image_media(url, title)
         }
         1 => {
             let (title, url) =
-                find_from_pixabay(category_id, sort, api_key, &history, previous_title)?;
+                find_from_pixabay(category_id, sort, api_key, &history, previous_title, excluded)?;
             online_image_media(url, title)
         }
         id if id == NASA_EARTH_SOURCE as u32 => fetch_nasa_media(false, &history, excluded)?,
@@ -1107,7 +1111,7 @@ fn find_online_static_media(
                     .to_owned()
             };
             let (title, url) =
-                find_from_wikimedia_search(&query, get_pseudo_random() as usize, sort, &history)?;
+                find_from_wikimedia_search(&query, get_pseudo_random() as usize, sort, &history, excluded)?;
             online_image_media(url, title)
         }
     };
@@ -1147,28 +1151,28 @@ pub fn fetch_and_apply_wallpaper_with_provider(
                 record_static_history(&title, Some(&url));
                 return Ok(title);
             }
-            Err(error) if category_id != 0 => return Err(error),
+            Err(error) if catalogs::find(false, provider).is_none() => return Err(error),
             Err(_) => {}
         }
     }
     if let Some(source) = catalogs::find(false, provider) {
-        let mut assets = source.candidates(category_id, &history, &HashSet::new());
-        assets.retain(|asset| {
-            let title = source.title(asset);
-            previous_title != Some(title.as_str())
-        });
-        for asset in assets.into_iter().take(3) {
-            if let Ok(bytes) = download_wallpaper_image(asset.url) {
-                let title = source.title(asset);
-                save_static_wallpaper(&bytes)?;
-                record_static_history(&title, Some(asset.url));
-                return Ok(title);
+        let assets = source.rotation_candidates(category_id, &history, &HashSet::new());
+        let mut error = format!("No other images available from {} right now", source.name);
+        for asset in assets {
+            let title = source.rotation_title(category_id, asset);
+            if previous_title == Some(title.as_str()) {
+                continue;
+            }
+            match download_wallpaper_image(asset.url) {
+                Ok(bytes) => {
+                    save_static_wallpaper(&bytes)?;
+                    record_static_history(&title, Some(asset.url));
+                    return Ok(title);
+                }
+                Err(reason) => error = format!("{}: {reason}", source.name),
             }
         }
-        return Err(format!(
-            "No usable images from {} in this category",
-            source.name
-        ));
+        return Err(error);
     }
     let (bytes, title, url) = match provider {
         0 => fetch_from_wallhaven(category_id, sort, api_key, &history, previous_title)?,
@@ -2464,7 +2468,8 @@ impl WallpaperController {
                 let mut playlist_item_retried = false;
                 let mut preferred_image_url = None;
                 let mut last_static_title = None;
-                let mut static_excluded = HashSet::new();
+                let mut static_failed = HashSet::new();
+                let mut static_current = None;
                 let mut online_history = VecDeque::<LiveMedia>::new();
                 let mut online_index = 0usize;
                 let mut static_history_path = None;
@@ -2916,7 +2921,8 @@ impl WallpaperController {
                         if last_static_source != Some((prov, cat, sort)) {
                             last_static_source = Some((prov, cat, sort));
                             last_static_title = None;
-                            static_excluded.clear();
+                            static_failed.clear();
+                            static_current = None;
                             online_history.clear();
                             online_index = 0;
                             static_history_path = None;
@@ -2928,15 +2934,23 @@ impl WallpaperController {
                             };
                             if let Some(media) = media {
                                 if playback.failed {
-                                    static_retry_at = Some(Instant::now() + Duration::from_secs(5));
+                                    static_failed.insert(live_history_key(media.source()));
+                                    if static_failed.len() < 6 && prov != URL_PROVIDER {
+                                        static_retry_at = Some(Instant::now() + Duration::from_secs(5));
+                                    }
                                     let mut state = lock_unpoisoned(&server_state);
                                     state.media = None;
                                     state.telemetry = PlaybackTelemetry::default();
-                                    lock_unpoisoned(&status_thread).error =
-                                        Some(format!("Could not stream {}", media.title));
+                                    let mut status = lock_unpoisoned(&status_thread);
+                                    status.current_title = online_history.get(online_index)
+                                        .map(|item| format!("Online: {}", item.title))
+                                        .unwrap_or_default();
+                                    status.error = Some(format!("Could not stream {}", media.title));
                                 } else if playback.ready {
-                                    static_excluded.clear();
-                                    static_excluded.insert(live_history_key(media.source()));
+                                    static_failed.clear();
+                                    static_current = Some(live_history_key(media.source()));
+                                    static_retries = 0;
+                                    static_retry_at = None;
                                     record_static_history(&media.title, Some(media.source()));
                                     remember_navigation(&mut online_history, &mut online_index, &media);
                                     let mut status = lock_unpoisoned(&status_thread);
@@ -2952,6 +2966,7 @@ impl WallpaperController {
                             last_change = Instant::now();
                             static_retry_at = None;
                             if new_request {
+                                static_failed.clear();
                                 static_retries = 0;
                             }
 
@@ -3025,7 +3040,6 @@ impl WallpaperController {
                                 }
                                 if let Ok(mut status) = status_thread.lock() {
                                     status.is_live = false;
-                                    status.current_title = "Opening online wallpaper...".to_owned();
                                 }
                                 let target = if manual_prev {
                                     online_index.checked_sub(1)
@@ -3044,13 +3058,18 @@ impl WallpaperController {
                                         })
                                     })
                                 } else {
+                                    let mut excluded = static_failed.clone();
+                                    excluded.extend(static_current.iter().cloned());
+                                    if let Some(pending) = &lock_unpoisoned(&server_state).media {
+                                        excluded.insert(live_history_key(pending.source()));
+                                    }
                                     find_online_static_media(
                                         prov,
                                         cat,
                                         sort,
                                         api_key,
                                         last_static_title.as_deref(),
-                                        &static_excluded,
+                                        &excluded,
                                     )
                                 };
                                 let result = media.and_then(|media| {
@@ -3062,7 +3081,6 @@ impl WallpaperController {
                                         ensure_desktop_player_running(session.port, &session.prefix)?;
                                     }
                                     let title = media.title.clone();
-                                    static_excluded.insert(live_history_key(media.source()));
                                     let mut state = lock_unpoisoned(&server_state);
                                     state.media = Some(media);
                                     state.volume_percent = 0;
@@ -3083,13 +3101,15 @@ impl WallpaperController {
                                         status.error = None;
                                     }
                                     Err(error) => {
-                                        if from_platform && !manual_prev
+                                        if from_platform && prov != URL_PROVIDER && !manual_prev
                                             && static_retries < 2
                                             && !error.contains("API key")
                                             && !error.contains("HTTP 401")
                                             && !error.contains("HTTP 403")
                                             && !error.contains("HTTP 429")
                                         {
+                                            // Start a fresh, bounded attempt after the backoff.
+                                            static_failed.clear();
                                             static_retries += 1;
                                             static_retry_at = Some(
                                                 Instant::now()
@@ -5919,16 +5939,11 @@ fn find_live_media(
                 && (category == 0 || platform_categories::owns_category(provider, category))
             {
                 match feed.candidates_with_history(category, sort, &history, &excluded) {
-                    Ok(mut media) => {
+                    Ok(mut media) if !media.is_empty() => {
                         media.sort_by_key(|item| {
                             is_already_visited(&history, &item.title, &item.url)
                         });
-                        let item = media.into_iter().next().ok_or_else(|| {
-                            format!(
-                                "No other videos from {} in this category",
-                                wallpaper_provider_name(true, provider)
-                            )
-                        })?;
+                        let item = media.remove(0);
                         let path = item.url.split(['?', '#']).next().unwrap_or(&item.url);
                         let mime = video_file_mime(path).unwrap_or("video/mp4");
                         return Ok(LiveMedia {
@@ -5938,8 +5953,8 @@ fn find_live_media(
                             title: item.title,
                         });
                     }
-                    Err(error) if category != 0 => return Err(error),
-                    Err(_) => {}
+                    Err(error) if catalogs::find(true, provider).is_none() => return Err(error),
+                    Ok(_) | Err(_) => {}
                 }
             }
             match provider {
@@ -5957,9 +5972,9 @@ fn find_live_media(
                 }
                 _ => match catalogs::find(true, provider) {
                     Some(source) => {
-                        let candidates = source.candidates(category, &history, &excluded);
+                        let candidates = source.rotation_candidates(category, &history, &excluded);
                         let asset = candidates.first().ok_or_else(|| {
-                            format!("No other videos from {} in this category", source.name)
+                            format!("No other videos available from {} right now", source.name)
                         })?;
                         LiveMedia {
                             path: None,
@@ -5967,7 +5982,7 @@ fn find_live_media(
                             mime: video_file_mime(asset.url)
                                 .unwrap_or("video/mp4")
                                 .to_string(),
-                            title: source.title(asset),
+                            title: source.rotation_title(category, asset),
                         }
                     }
                     None => fetch_wikimedia_live_media(category, sort, &history, &excluded)?,
@@ -6930,6 +6945,28 @@ fn place_live_candidate(
     }
 }
 
+fn wikimedia_search_page(url: &str) -> Result<serde_json::Value, String> {
+    let mut request = url.to_owned();
+    for attempt in 0..2 {
+        let response = call_wikimedia_with_retry(&request, 10)?;
+        let data: serde_json::Value = serde_json::from_reader(
+            std::io::BufReader::new(response.into_reader()),
+        ).map_err(|error| format!("Invalid Wikimedia search response: {error}"))?;
+        let Some(error) = data.get("error") else {
+            return Ok(data);
+        };
+        let code = error["code"].as_str().unwrap_or("unknown");
+        if !matches!(code, "cirrussearch-too-busy-error" | "maxlag" | "readonly") {
+            return Err(format!("Wikimedia search failed ({code})"));
+        }
+        if attempt == 0 {
+            std::thread::sleep(Duration::from_secs(3));
+            request = format!("{url}&maxlag=5");
+        }
+    }
+    Err("Wikimedia search is busy. Please try again later.".to_owned())
+}
+
 fn fetch_wikimedia_live_media(
     category: usize,
     sort: WallpaperSort,
@@ -7006,16 +7043,11 @@ fn fetch_wikimedia_live_media(
             urlencoding::encode(&topic),
             sort.wikimedia_search_sort()
         );
-        let resp = ureq::get(&url)
-            .set("User-Agent", get_wikimedia_user_agent())
-            .timeout(Duration::from_secs(7))
-            .call()
-            .map_err(|error| format!("Wikimedia video search failed: {error}"))?;
-        let json = resp
-            .into_string()
-            .map_err(|error| format!("Wikimedia video search failed: {error}"))?;
-        let data: serde_json::Value = serde_json::from_str(&json)
-            .map_err(|error| format!("Invalid Wikimedia video search response: {error}"))?;
+        let data = match wikimedia_search_page(&url) {
+            Ok(data) => data,
+            Err(_) if !played.is_empty() => break,
+            Err(error) => return Err(error),
+        };
         let Some(pages) = data
             .pointer("/query/pages")
             .and_then(|pages| pages.as_object())
@@ -7236,10 +7268,10 @@ fn fetch_archive_media(
     fn metadata(url: &str) -> Result<serde_json::Value, String> {
         let response = ureq::get(url)
             .set("User-Agent", get_wikimedia_user_agent())
-            .timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(16))
             .call()
             .map_err(|error| format!("Internet Archive request failed: {error}"))?;
-        serde_json::from_reader(response.into_reader())
+        serde_json::from_reader(std::io::BufReader::new(response.into_reader()))
             .map_err(|error| format!("Invalid Internet Archive response: {error}"))
     }
 
@@ -7570,6 +7602,7 @@ fn find_from_wikimedia_search(
     seed: usize,
     sort: WallpaperSort,
     history: &[String],
+    excluded: &HashSet<String>,
 ) -> Result<(String, String), String> {
     if query.is_empty() {
         return Err("Empty search query".to_string());
@@ -7586,17 +7619,10 @@ fn find_from_wikimedia_search(
             "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch={query}&gsrsort={}&gsroffset={offset}&gsrlimit=25&prop=imageinfo&iiprop=url|size|mime&format=json",
             sort.wikimedia_search_sort()
         );
-        let resp = ureq::get(&url)
-            .set("User-Agent", get_wikimedia_user_agent())
-            .timeout(Duration::from_secs(8))
-            .call()
-            .map_err(|error| format!("Wikimedia image search failed: {error}"))?;
-
-        let Ok(json_text) = resp.into_string() else {
-            continue;
-        };
-        let Ok(val): Result<serde_json::Value, _> = serde_json::from_str(&json_text) else {
-            continue;
+        let val = match wikimedia_search_page(&url) {
+            Ok(data) => data,
+            Err(_) if !fallback.is_empty() => break,
+            Err(error) => return Err(error),
         };
         let Some(pages) = val
             .get("query")
@@ -7634,6 +7660,7 @@ fn find_from_wikimedia_search(
                     && size <= 30 * 1024 * 1024
                     && matches!(mime, "image/jpeg" | "image/png")
                     && img_url.starts_with("https://upload.wikimedia.org/")
+                    && !excluded.contains(&live_history_key(img_url))
                 {
                     candidates.push((title.to_string(), img_url.to_string()));
                 }
@@ -7680,7 +7707,7 @@ fn find_from_wikimedia_search(
         let clean_title = title.strip_prefix("File:").unwrap_or(&title);
         return Ok((format!("Wikimedia 4K: {clean_title}"), url));
     }
-    Err("No unvisited high-res images found for search".to_string())
+    Err("No matching high-resolution images available from Wikimedia".to_string())
 }
 
 fn fetch_from_wikimedia_search(
@@ -7689,7 +7716,7 @@ fn fetch_from_wikimedia_search(
     sort: WallpaperSort,
     history: &[String],
 ) -> Result<(Vec<u8>, String), String> {
-    let (title, url) = find_from_wikimedia_search(query, seed, sort, history)?;
+    let (title, url) = find_from_wikimedia_search(query, seed, sort, history, &HashSet::new())?;
     let bytes = download_wallpaper_image(&url)?;
     record_static_history(&title, Some(&url));
     Ok((bytes, title))
@@ -9595,7 +9622,7 @@ mod tests {
             }
             scope.spawn(|| {
                 let (title, url) =
-                    find_from_wallhaven(13, WallpaperSort::Random, "", &[], None).unwrap();
+                    find_from_wallhaven(13, WallpaperSort::Random, "", &[], None, &HashSet::new()).unwrap();
                 verify_image(&url, image_file_mime(&url).unwrap_or("image/jpeg"));
                 assert!(title.starts_with("Wallhaven"));
                 let (title, url) = find_from_wikimedia_search(
@@ -9603,6 +9630,7 @@ mod tests {
                     0,
                     WallpaperSort::Random,
                     &[],
+                    &HashSet::new(),
                 )
                 .unwrap();
                 verify_image(&url, image_file_mime(&url).unwrap_or("image/jpeg"));

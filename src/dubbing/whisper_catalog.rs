@@ -3,12 +3,16 @@
 macro_rules! whisper_catalog {
     ($( $id:ident, $file:literal, $size:literal, $sha:literal, $label:literal, $detail:literal; )+) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-        pub enum Asr { #[default] Auto, Qwen, Omni, Sense, Moonshine, Parakeet, FastConformer, Zipformer, Dolphin, Citrinet, $( $id, )+ }
+        pub enum Asr { #[default] Auto, Qwen, QwenLarge, OmniLarge, Cohere, ParakeetV3, Omni, Sense, Moonshine, Parakeet, FastConformer, Zipformer, Dolphin, Citrinet, $( $id, )+ }
 
         impl Asr {
             pub const MENU: &'static [(Self,&'static str,&'static str)] = &[
                 (Self::Auto,"Auto","Hardware-based selection"),
                 (Self::Qwen,"Qwen3-ASR 0.6B","1.88 GB · GPU · Whisper backup"),
+                (Self::QwenLarge,"Qwen3-ASR 1.7B","4.70 GB · GPU · Whisper backup"),
+                (Self::OmniLarge, OMNI_LARGE.label, OMNI_LARGE.details),
+                (Self::Cohere, COHERE.label, COHERE.details),
+                (Self::ParakeetV3, PARAKEET_V3.label, PARAKEET_V3.details),
                 (Self::Omni, OMNI.label, OMNI.details),
                 (Self::Sense, SENSE.label, SENSE.details),
                 (Self::Moonshine, MOONSHINE.label, MOONSHINE.details),
@@ -22,7 +26,7 @@ macro_rules! whisper_catalog {
             fn whisper(self) -> Option<&'static Model> {
                 Some(match self {
                     Self::Auto => preferred(),
-                    Self::Qwen => &SMALL_Q5,
+                    Self::Qwen | Self::QwenLarge => &SMALL_Q5,
                     $( Self::$id => &Model {
                         name:$file,bytes:$size,sha256:$sha,
                         url:concat!("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/",$file),

@@ -93,6 +93,29 @@ impl Catalog {
         candidates
     }
 
+    // Keep the selected category first, then offer same-provider backups.
+    pub(super) fn rotation_candidates(
+        &self,
+        category: usize,
+        history: &[String],
+        excluded: &HashSet<String>,
+    ) -> Vec<&Asset> {
+        let mut items = self.candidates(0, history, excluded);
+        if category != 0 {
+            items.sort_by_key(|item| !item.categories.contains(&category));
+        }
+        items
+    }
+
+    pub(super) fn rotation_title(&self, category: usize, asset: &Asset) -> String {
+        let title = self.title(asset);
+        if category != 0 && !asset.categories.contains(&category) {
+            format!("{title} (All)")
+        } else {
+            title
+        }
+    }
+
     pub(super) fn title(&self, asset: &Asset) -> String {
         format!("{} · {}", self.name, asset.title)
     }
@@ -102,6 +125,39 @@ impl Catalog {
 mod tests {
     use super::*;
     use crate::wallpaper::DISPLAY_CATEGORIES;
+
+    #[test]
+    fn every_catalog_rotates_past_exhausted_categories_without_reusing_failures() {
+        for live in [false, true] {
+            for choice in wallpaper_provider_choices(live) {
+                let WallpaperProviderChoice::Catalog(source) = choice else {
+                    continue;
+                };
+                for asset in source.assets {
+                    for &category in asset.categories {
+                        let mut excluded = HashSet::new();
+                        let first = source.rotation_candidates(category, &[], &excluded)[0];
+                        assert!(first.categories.contains(&category));
+                        excluded.insert(live_history_key(first.url));
+                        let next = source.rotation_candidates(category, &[], &excluded)[0];
+                        assert_ne!(first.url, next.url, "{}", source.name);
+                        let exhausted = source.candidates(category, &[], &excluded).is_empty();
+                        assert_eq!(
+                            source.rotation_title(category, next).ends_with(" (All)"),
+                            exhausted
+                        );
+                        excluded
+                            .extend(source.assets.iter().map(|item| live_history_key(item.url)));
+                        assert!(
+                            source
+                                .rotation_candidates(category, &[], &excluded)
+                                .is_empty()
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn catalogs_only_return_assets_from_the_selected_source_and_category() {

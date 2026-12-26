@@ -130,9 +130,33 @@ pub enum Voice {
     Irina,
 }
 impl Asr {
-    pub const PICKS: [Self; 10] = [
-        Self::Small,
+    // Quality-first multilingual models, followed by lighter local choices.
+    pub const PICKS: [Self; 20] = [
+        Self::QwenLarge,
+        Self::LargeV3,
+        Self::Cohere,
+        Self::LargeV3Turbo,
+        Self::LargeV2,
+        Self::OmniLarge,
+        Self::Medium,
         Self::Qwen,
+        Self::ParakeetV3,
+        Self::Omni,
+        Self::Small,
+        Self::Base,
+        Self::Tiny,
+        Self::Sense,
+        Self::FastConformer,
+        Self::Dolphin,
+        Self::Zipformer,
+        Self::Citrinet,
+        Self::Parakeet,
+        Self::Moonshine,
+    ];
+
+    // Keep automatic prefetch at its original size. Additional models are opt-in.
+    const PREFETCH: [Self; 9] = [
+        Self::Small,
         Self::Omni,
         Self::Sense,
         Self::Moonshine,
@@ -454,10 +478,10 @@ pub(super) fn chosen_asr() -> Asr {
 }
 impl Asr {
     pub(super) fn gpu(self) -> bool {
-        self == Self::Qwen || (self == Self::Auto && device().0)
+        matches!(self, Self::Qwen | Self::QwenLarge) || (self == Self::Auto && device().0)
     }
     fn existing(self, dirs: &[PathBuf], startup: bool) -> Option<PathBuf> {
-        if self == Self::Qwen || (self == Self::Auto && (startup || self.gpu())) {
+        if matches!(self, Self::Qwen | Self::QwenLarge) || (self == Self::Auto && (startup || self.gpu())) {
             cached(dirs, self.whisper()?)
         } else {
             find_existing(dirs, self.whisper()?)
@@ -508,6 +532,27 @@ fn sync_voice(voice: Voice) -> Result<(), String> {
     }
     Ok(())
 }
+const QDIR_LARGE: &str = "qwen3-asr-1.7b";
+macro_rules! large_qfile {
+    ($name:literal, $bytes:literal, $hash:literal) => {
+        Model {
+            name: $name,
+            bytes: $bytes,
+            sha256: $hash,
+            url: concat!("https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/", $name),
+        }
+    };
+}
+const QWEN_LARGE: [Model; 7] = [
+    large_qfile!("config.json", 6194, "2e74a751548b8ad7d7526d29365ad8144c345d8b412b1152d25dc6698452712f"),
+    large_qfile!("merges.txt", 1671853, "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"),
+    large_qfile!("vocab.json", 2776833, "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"),
+    large_qfile!("tokenizer_config.json", 12487, "4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c"),
+    large_qfile!("model.safetensors.index.json", 64821, "f994739fe38e5210b9e3e8ce6c6307315e2ceac3cb630e7b7414d69dce520f60"),
+    large_qfile!("model-00001-of-00002.safetensors", 4220320824, "a4cd1f1a04d90b757dc7f7dd26254e69a013b19e80efe590a83c6a3bde8608d6"),
+    large_qfile!("model-00002-of-00002.safetensors", 478200688, "6e0b9d9e09e2e0238e7ef3cc8a484ab387e91b90f1900bedf88bc92d7929ccfc"),
+];
+
 const QDIR: &str = "qwen3-asr-0.6b";
 macro_rules! qfile {
     ($name:literal,$bytes:literal,$hash:literal) => {Model{
@@ -729,7 +774,9 @@ fn label(model: &Model) -> &'static str {
     if SUPER.iter().any(|m| m.sha256 == model.sha256) {
         return "Supertonic 3";
     }
-    if model.name == SILERO.name {
+    if model.url.contains("/Qwen3-ASR-1.7B/") {
+        "Qwen3-ASR 1.7B"
+    } else if model.name == SILERO.name {
         "Silero VAD"
     } else {
         whisper_label(model.name).unwrap_or("Qwen3-ASR 0.6B")
@@ -772,9 +819,14 @@ fn lock(cache: &Path) -> Result<File, String> {
     file.lock().map_err(|e| e.to_string())?;
     Ok(file)
 }
-pub fn qwen_dir() -> Option<PathBuf> {
-    let dir = cache_dir().ok()?.join(QDIR);
-    QWEN.iter()
+pub fn qwen_dir(choice: Asr) -> Option<PathBuf> {
+    let (folder, files): (_, &[Model]) = if choice == Asr::QwenLarge {
+        (QDIR_LARGE, &QWEN_LARGE)
+    } else {
+        (QDIR, &QWEN)
+    };
+    let dir = cache_dir().ok()?.join(folder);
+    files.iter()
         .all(|m| m.matches(&dir.join(m.name)))
         .then_some(dir)
 }
@@ -847,8 +899,10 @@ pub fn sync_all() -> Result<(PathBuf, PathBuf), String> {
         ensure_cached(&cache, model, find_existing(&folders(&cache), model)).map(|_| ())
     };
     // Prioritize the saved route, including any legacy package it still uses.
-    // Other downloads come only from the ten entries in each menu.
     attempt(&|| speech(choices.asr))?;
+    if choices.asr == Asr::QwenLarge {
+        attempt(&|| sync_pack(QDIR_LARGE, &QWEN_LARGE))?;
+    }
     let (name, files) = choices.mt.pack();
     attempt(&|| sync_pack(name, files))?;
     attempt(&|| sync_voice(choices.voice))?;
@@ -860,8 +914,8 @@ pub fn sync_all() -> Result<(PathBuf, PathBuf), String> {
     for voice in Voice::PICKS.into_iter().filter(|v| *v != choices.voice) {
         attempt(&|| sync_voice(voice))?;
     }
-    for asr in Asr::PICKS {
-        if asr != choices.asr && asr != Asr::Qwen {
+    for asr in Asr::PREFETCH {
+        if asr != choices.asr {
             attempt(&|| speech(asr))?;
         }
     }
@@ -1081,7 +1135,7 @@ mod tests {
     #[test]
     fn quick_picks_are_distinct_engines_and_voices() {
         use std::collections::HashSet;
-        fn check<T: Copy + PartialEq>(items: [T; 10], menu: &[(T, &str, &str)]) {
+        fn check<T: Copy + PartialEq, const N: usize>(items: [T; N], menu: &[(T, &str, &str)]) {
             let mut names = HashSet::new();
             for item in items {
                 let row = menu.iter().find(|r| r.0 == item).unwrap();
@@ -1099,13 +1153,12 @@ mod tests {
         assert!(Asr::PICKS.contains(&Asr::Small));
         assert!(Voice::PICKS.contains(&Voice::Supertonic));
         assert!(Voice::PICKS.contains(&Voice::Windows));
-        assert_eq!(
-            Asr::PICKS
-                .iter()
-                .filter(|a| a.archive().is_none() && **a != Asr::Qwen)
-                .count(),
-            1
-        );
+        assert_eq!(Asr::PICKS.len(), 20);
+        assert_eq!(Asr::PICKS[0], Asr::QwenLarge);
+        assert!(Asr::PREFETCH.iter().all(|id| Asr::PICKS.contains(id)));
+        for id in Asr::PICKS {
+            assert!(id.archive().is_some() || id.whisper().is_some());
+        }
         assert_eq!(
             Mt::PICKS
                 .map(|m| m.pack().0)
@@ -1123,7 +1176,7 @@ mod tests {
             assert!(hashes.insert(p.download.sha256));
             assert!(p.download.url.ends_with(p.download.name));
         }
-        assert_eq!(hashes.len(), 16);
+        assert_eq!(hashes.len(), 19);
     }
 
     #[test]
@@ -1157,6 +1210,7 @@ mod tests {
         }
         sync_pack(VOICE_DIR, &SUPER).unwrap();
         sync_pack(QDIR, &QWEN).unwrap();
+        sync_pack(QDIR_LARGE, &QWEN_LARGE).unwrap();
         for voice in Voice::PICKS.into_iter().filter(|v| v.archive().is_some()) {
             sync_voice(voice).unwrap();
         }
@@ -1166,7 +1220,8 @@ mod tests {
     #[test]
     fn every_whisper_file_has_a_unique_download_and_label() {
         let mut names = std::collections::HashSet::new();
-        for &(choice, label, _) in &Asr::MENU[2..] {
+        for &(choice, label, _) in &Asr::MENU[1..] {
+            if choice.gpu() { continue; }
             let Some(m) = choice.whisper() else { continue };
             assert!(names.insert(m.name));
             assert_eq!(name(Path::new(m.name)), label);
@@ -1186,7 +1241,7 @@ mod tests {
                     let c = Choices { asr, mt, voice };
                     let raw = serde_json::to_string(&c).unwrap();
                     assert_eq!(serde_json::from_str::<Choices>(&raw).unwrap(), c);
-                    assert_eq!(asr.gpu(), asr == Asr::Qwen);
+                    assert_eq!(asr.gpu(), matches!(asr, Asr::Qwen | Asr::QwenLarge));
                 }
             }
         }
