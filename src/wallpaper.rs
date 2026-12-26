@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use rand::seq::{IteratorRandom, SliceRandom};
+use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
 
 mod catalogs;
@@ -833,9 +833,7 @@ fn find_from_wallhaven(
             })
             .cloned()
             .collect();
-        if fallback.is_empty() {
-            fallback = page_candidates;
-        }
+        fallback.extend(page_candidates);
         if !fresh.is_empty() {
             let next_page = if fresh.len() <= 2 {
                 if page >= last_page { 1 } else { page + 1 }
@@ -864,10 +862,9 @@ fn find_from_wallhaven(
     {
         return Err(err);
     }
-    fallback.retain(|(url, title)| {
-        previous != Some(title.as_str()) && !is_already_visited(history, title, url)
-    });
-    fallback.sort_by_key(|(_, title)| Some(title.as_str()) == previous);
+    fallback.retain(|(_, title)| previous != Some(title.as_str()));
+    let ranks = wallpaper_ranks(history);
+    fallback.sort_by_cached_key(|(url, _)| ranks.get(&live_history_key(url)).copied().unwrap_or(0));
     fallback
         .into_iter()
         .next()
@@ -1004,9 +1001,7 @@ fn find_from_pixabay(
             })
             .cloned()
             .collect();
-        if fallback.is_empty() {
-            fallback = page_candidates;
-        }
+        fallback.extend(page_candidates);
         if !fresh.is_empty() {
             let next_page = if fresh.len() <= 2 { page + 1 } else { page };
             save_source_cursor(&cursor_key, next_page);
@@ -1019,10 +1014,9 @@ fn find_from_pixabay(
         save_source_cursor(&cursor_key, page);
     }
 
-    fallback.retain(|(url, title)| {
-        previous != Some(title.as_str()) && !is_already_visited(history, title, url)
-    });
-    fallback.sort_by_key(|(_, title)| Some(title.as_str()) == previous);
+    fallback.retain(|(_, title)| previous != Some(title.as_str()));
+    let ranks = wallpaper_ranks(history);
+    fallback.sort_by_cached_key(|(url, _)| ranks.get(&live_history_key(url)).copied().unwrap_or(0));
     fallback
         .into_iter()
         .next()
@@ -1048,6 +1042,7 @@ fn find_online_static_media(
     sort: WallpaperSort,
     api_key: &str,
     previous_title: Option<&str>,
+    excluded: &HashSet<String>,
 ) -> Result<LiveMedia, String> {
     if category_id == 1 || provider == LOCAL_PROVIDER {
         return Err(NO_LOCAL_WALLPAPER.to_owned());
@@ -1057,12 +1052,9 @@ fn find_online_static_media(
         && let Some(feed) = platform_categories::feed(false, provider)
         && (category_id == 0 || platform_categories::owns_category(provider, category_id))
     {
-        match feed.candidates_with_history(category_id, sort, &history, &HashSet::new()) {
+        match feed.candidates_with_history(category_id, sort, &history, excluded) {
             Ok(media) => {
-                if let Some(item) = media.into_iter().find(|item| {
-                    Some(item.title.as_str()) != previous_title
-                        && !is_already_visited(&history, &item.title, &item.url)
-                }) {
+                if let Some(item) = media.into_iter().next() {
                     return Ok(online_image_media(item.url, item.title));
                 }
             }
@@ -1072,13 +1064,9 @@ fn find_online_static_media(
     }
     if let Some(source) = catalogs::find(false, provider) {
         let asset = source
-            .candidates(category_id, &history, &HashSet::new())
+            .candidates(category_id, &history, excluded)
             .into_iter()
-            .find(|asset| {
-                let title = source.title(asset);
-                previous_title != Some(title.as_str())
-                    && !is_already_visited(&history, &title, asset.url)
-            })
+            .next()
             .ok_or_else(|| format!("No usable images from {} in this category", source.name))?;
         return Ok(online_image_media(
             asset.url.to_owned(),
@@ -1097,9 +1085,9 @@ fn find_online_static_media(
                 find_from_pixabay(category_id, sort, api_key, &history, previous_title)?;
             online_image_media(url, title)
         }
-        id if id == NASA_EARTH_SOURCE as u32 => fetch_nasa_media(false, &history, &HashSet::new())?,
+        id if id == NASA_EARTH_SOURCE as u32 => fetch_nasa_media(false, &history, excluded)?,
         id if id == ARCHIVE_SOURCE as u32 => {
-            fetch_archive_media(false, sort, &history, &HashSet::new())?
+            fetch_archive_media(false, sort, &history, excluded)?
         }
         _ => {
             let effective = category_for_provider(provider as usize, category_id);
@@ -1144,10 +1132,7 @@ pub fn fetch_and_apply_wallpaper_with_provider(
         let fetched = feed
             .candidates_with_history(category_id, sort, &history, &HashSet::new())
             .and_then(|mut media| {
-                media.retain(|item| {
-                    Some(item.title.as_str()) != previous_title
-                        && !is_already_visited(&history, &item.title, &item.url)
-                });
+                media.retain(|item| Some(item.title.as_str()) != previous_title);
                 download_static_candidate(
                     media
                         .into_iter()
@@ -1171,7 +1156,6 @@ pub fn fetch_and_apply_wallpaper_with_provider(
         assets.retain(|asset| {
             let title = source.title(asset);
             previous_title != Some(title.as_str())
-                && !is_already_visited(&history, &title, asset.url)
         });
         for asset in assets.into_iter().take(3) {
             if let Ok(bytes) = download_wallpaper_image(asset.url) {
@@ -2480,6 +2464,9 @@ impl WallpaperController {
                 let mut playlist_item_retried = false;
                 let mut preferred_image_url = None;
                 let mut last_static_title = None;
+                let mut static_excluded = HashSet::new();
+                let mut online_history = VecDeque::<LiveMedia>::new();
+                let mut online_index = 0usize;
                 let mut static_history_path = None;
                 let mut last_static_source = None;
                 let mut static_retry_at = None;
@@ -2676,14 +2663,7 @@ impl WallpaperController {
                                 live_started_at = Instant::now();
                                 if live_cat != LIVE_PLAYLIST_CATEGORY {
                                     record_live_history(&media.title, Some(media.source()));
-                                    if live_history.get(live_history_index).is_none_or(|entry| entry.source() != media.source()) {
-                                        live_history.truncate(live_history_index + 1);
-                                        if live_history.len() == 20 {
-                                            live_history.pop_front();
-                                        }
-                                        live_history.push_back(media.clone());
-                                        live_history_index = live_history.len() - 1;
-                                    }
+                                    remember_navigation(&mut live_history, &mut live_history_index, media);
                                 }
                                 if let Ok(mut status) = status_thread.lock() {
                                     status.current_title = format!("Live: {}", media.title);
@@ -2936,6 +2916,9 @@ impl WallpaperController {
                         if last_static_source != Some((prov, cat, sort)) {
                             last_static_source = Some((prov, cat, sort));
                             last_static_title = None;
+                            static_excluded.clear();
+                            online_history.clear();
+                            online_index = 0;
                             static_history_path = None;
                         }
                         if static_streaming {
@@ -2952,7 +2935,10 @@ impl WallpaperController {
                                     lock_unpoisoned(&status_thread).error =
                                         Some(format!("Could not stream {}", media.title));
                                 } else if playback.ready {
+                                    static_excluded.clear();
+                                    static_excluded.insert(live_history_key(media.source()));
                                     record_static_history(&media.title, Some(media.source()));
+                                    remember_navigation(&mut online_history, &mut online_index, &media);
                                     let mut status = lock_unpoisoned(&status_thread);
                                     status.current_title = format!("Online: {}", media.title);
                                     status.last_applied = Some(Instant::now());
@@ -3033,11 +3019,25 @@ impl WallpaperController {
                                 preferred_image_url.is_none() && cat != 1 && prov != LOCAL_PROVIDER;
 
                             if online_static {
+                                if manual_prev && online_index == 0 {
+                                    lock_unpoisoned(&status_thread).error = Some("No previous static wallpaper".to_owned());
+                                    continue;
+                                }
                                 if let Ok(mut status) = status_thread.lock() {
                                     status.is_live = false;
                                     status.current_title = "Opening online wallpaper...".to_owned();
                                 }
-                                let media = if let Some(url) = preferred_image_url.take() {
+                                let target = if manual_prev {
+                                    online_index.checked_sub(1)
+                                } else if manual_next && online_index + 1 < online_history.len() {
+                                    Some(online_index + 1)
+                                } else {
+                                    None
+                                };
+                                let media = if let Some(index) = target {
+                                    online_index = index;
+                                    Ok(online_history[index].clone())
+                                } else if let Some(url) = preferred_image_url.take() {
                                     resolve_wallpaper_url(&url).and_then(|media| {
                                         media.is_image().then_some(media).ok_or_else(|| {
                                             "Image URL must point to an online image".to_owned()
@@ -3050,6 +3050,7 @@ impl WallpaperController {
                                         sort,
                                         api_key,
                                         last_static_title.as_deref(),
+                                        &static_excluded,
                                     )
                                 };
                                 let result = media.and_then(|media| {
@@ -3061,6 +3062,7 @@ impl WallpaperController {
                                         ensure_desktop_player_running(session.port, &session.prefix)?;
                                     }
                                     let title = media.title.clone();
+                                    static_excluded.insert(live_history_key(media.source()));
                                     let mut state = lock_unpoisoned(&server_state);
                                     state.media = Some(media);
                                     state.volume_percent = 0;
@@ -3081,7 +3083,7 @@ impl WallpaperController {
                                         status.error = None;
                                     }
                                     Err(error) => {
-                                        if from_platform
+                                        if from_platform && !manual_prev
                                             && static_retries < 2
                                             && !error.contains("API key")
                                             && !error.contains("HTTP 401")
@@ -4258,11 +4260,17 @@ fn migrate_wallpaper_config(root: &Path) -> std::io::Result<()> {
 
 pub fn load_live_history() -> Vec<String> {
     let cfg = load_wallpaper_config();
+    if !cfg.settings.prevent_duplicates {
+        return Vec::new();
+    }
     keep_recent_history(cfg.live_wallpaper.played_history, WALLPAPER_HISTORY_LIMIT)
 }
 
 pub fn load_static_history() -> Vec<String> {
     let cfg = load_wallpaper_config();
+    if !cfg.settings.prevent_duplicates {
+        return Vec::new();
+    }
     keep_recent_history(
         cfg.static_wallpaper.applied_history,
         WALLPAPER_HISTORY_LIMIT,
@@ -4311,65 +4319,55 @@ pub(super) fn save_source_cursor(key: &str, value: u32) {
     });
 }
 
+fn remember_navigation(history: &mut VecDeque<LiveMedia>, index: &mut usize, media: &LiveMedia) {
+    if history.get(*index).is_some_and(|item| item.source() == media.source()) {
+        return;
+    }
+    history.truncate(*index + 1);
+    if history.len() == 20 {
+        history.pop_front();
+    }
+    history.push_back(media.clone());
+    *index = history.len() - 1;
+}
+
+fn remember_wallpaper(history: &mut Vec<String>, title: &str, source: Option<&str>) {
+    for item in [Some(title), source].into_iter().flatten().map(str::trim).filter(|s| !s.is_empty()) {
+        let key = live_history_key(item);
+        history.retain(|entry| live_history_key(entry) != key);
+        history.push(item.to_owned());
+    }
+    history.drain(..history.len().saturating_sub(WALLPAPER_HISTORY_LIMIT));
+}
+
 pub fn record_live_history(identifier: &str, url: Option<&str>) {
     let _ = update_wallpaper_config(|cfg| {
-        for item in [Some(identifier), url]
-            .into_iter()
-            .flatten()
-            .map(str::trim)
-            .filter(|item| !item.is_empty())
-        {
-            cfg.live_wallpaper
-                .played_history
-                .retain(|entry| !entry.eq_ignore_ascii_case(item));
-            cfg.live_wallpaper.played_history.push(item.to_owned());
-        }
-        if cfg.live_wallpaper.played_history.len() > WALLPAPER_HISTORY_LIMIT {
-            let len = cfg.live_wallpaper.played_history.len();
-            cfg.live_wallpaper.played_history = cfg
-                .live_wallpaper
-                .played_history
-                .split_off(len - WALLPAPER_HISTORY_LIMIT);
-        }
+        remember_wallpaper(&mut cfg.live_wallpaper.played_history, identifier, url);
     });
 }
 
 pub fn record_static_history(identifier: &str, url: Option<&str>) {
     let _ = update_wallpaper_config(|cfg| {
-        let id_trim = identifier.trim();
-        if !id_trim.is_empty()
-            && !cfg
-                .static_wallpaper
-                .applied_history
-                .iter()
-                .any(|h| h.eq_ignore_ascii_case(id_trim))
-        {
-            cfg.static_wallpaper
-                .applied_history
-                .push(id_trim.to_string());
-        }
-        if let Some(u) = url {
-            let u_trim = u.trim();
-            if !u_trim.is_empty()
-                && !cfg
-                    .static_wallpaper
-                    .applied_history
-                    .iter()
-                    .any(|h| h.eq_ignore_ascii_case(u_trim))
-            {
-                cfg.static_wallpaper
-                    .applied_history
-                    .push(u_trim.to_string());
-            }
-        }
-        if cfg.static_wallpaper.applied_history.len() > WALLPAPER_HISTORY_LIMIT {
-            let len = cfg.static_wallpaper.applied_history.len();
-            cfg.static_wallpaper.applied_history = cfg
-                .static_wallpaper
-                .applied_history
-                .split_off(len - WALLPAPER_HISTORY_LIMIT);
-        }
+        remember_wallpaper(&mut cfg.static_wallpaper.applied_history, identifier, url);
     });
+}
+
+fn wallpaper_ranks(history: &[String]) -> HashMap<String, usize> {
+    history.iter().enumerate()
+        .map(|(index, item)| (live_history_key(item), index + 1))
+        .collect()
+}
+
+fn choose_local_wallpaper<'a>(
+    paths: &'a [PathBuf],
+    history: &[String],
+    current: impl Fn(&Path) -> bool,
+) -> &'a PathBuf {
+    let ranks = wallpaper_ranks(history);
+    paths.iter().min_by_key(|path| {
+        let rank = ranks.get(&live_history_key(&path.to_string_lossy())).copied().unwrap_or(0);
+        (current(path), rank, rand::random::<u64>())
+    }).expect("non-empty wallpaper list")
 }
 
 pub fn clean_and_normalize_url(url: &str) -> String {
@@ -4454,9 +4452,17 @@ pub fn stable_video_hash(s: &str) -> u64 {
     h
 }
 pub fn is_already_visited(history: &[String], title: &str, url: &str) -> bool {
-    let cfg = load_wallpaper_config();
-    if !cfg.settings.prevent_duplicates {
-        return false;
+    // Providers often use one category title for every item on a page.
+    if url.starts_with("https://") || url.starts_with("http://") || Path::new(url).is_absolute() {
+        let key = live_history_key(url);
+        return history.iter().enumerate().any(|(index, entry)| {
+            // Legacy history may have only a title. New entries pair it with a source.
+            live_history_key(entry) == key || (entry.eq_ignore_ascii_case(title)
+                && history.get(index + 1).is_none_or(|next| {
+                    !next.starts_with("https://") && !next.starts_with("http://")
+                        && !Path::new(next).is_absolute()
+                }))
+        });
     }
     let t_clean = title.trim();
     let u_clean = url.trim();
@@ -5693,12 +5699,14 @@ fn load_live_option(key: &str, default: u32) -> u32 {
 
 fn live_history_key(value: &str) -> String {
     let value = value.trim().strip_prefix("File:").unwrap_or(value.trim());
-    if value.starts_with("https://upload.wikimedia.org/") {
-        value
-            .split('?')
-            .next()
-            .unwrap_or(value)
-            .to_ascii_lowercase()
+    if !value.starts_with("https://") && !value.starts_with("http://") {
+        return value.to_ascii_lowercase();
+    }
+    let path = value.split(['?', '#']).next().unwrap_or(value);
+    if value.starts_with("https://upload.wikimedia.org/")
+        || video_file_mime(path).is_some() || image_file_mime(path).is_some()
+    {
+        path.to_ascii_lowercase()
     } else {
         value.to_ascii_lowercase()
     }
@@ -5750,7 +5758,7 @@ fn fetch_pixabay_live_media(
         std::sync::LazyLock::new(Mutex::default);
     let cursor_key = source_cursor_key(true, 0, category, sort);
     let start_page = load_source_cursor(&cursor_key).max(1);
-    let mut fallback = None;
+    let mut fallback = Vec::new();
     let mut page = start_page;
     let mut wrapped = false;
 
@@ -5829,9 +5837,7 @@ fn fetch_pixabay_live_media(
             .filter(|media| !excluded.contains(&live_history_key(media.source())))
             .cloned()
             .collect();
-        if fallback.is_none() {
-            fallback = available.first().cloned();
-        }
+        fallback.extend(available.iter().cloned());
         let unvisited: Vec<_> = available
             .into_iter()
             .filter(|media| !is_already_visited(history, &media.title, media.source()))
@@ -5853,7 +5859,10 @@ fn fetch_pixabay_live_media(
         save_source_cursor(&cursor_key, page);
     }
 
-    fallback.ok_or_else(|| "No matching Pixabay videos found".to_string())
+    let ranks = wallpaper_ranks(history);
+    fallback.into_iter()
+        .min_by_key(|media| ranks.get(&live_history_key(media.source())).copied().unwrap_or(0))
+        .ok_or_else(|| "No matching Pixabay videos found".to_string())
 }
 
 fn find_live_media(
@@ -6029,37 +6038,9 @@ fn get_custom_live_video(
         return Err(NO_LOCAL_WALLPAPER.to_string());
     }
 
-    custom_videos.sort();
-
-    // Select video different from currently playing one AND prioritize unseen local videos
-    let live_history = load_live_history();
-    let seed = get_pseudo_random() as usize;
-    let unvisited: Vec<&PathBuf> = custom_videos
-        .iter()
-        .filter(|p| {
-            let not_current = current_active.is_none_or(|ca| p.as_path() != ca);
-            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            let key = p.to_string_lossy();
-            not_current && !is_already_visited(&live_history, name, &key)
-        })
-        .collect();
-    let pool: Vec<&PathBuf> = if !unvisited.is_empty() {
-        unvisited
-    } else if custom_videos.len() > 1 {
-        let filtered: Vec<&PathBuf> = custom_videos
-            .iter()
-            .filter(|p| current_active.is_none_or(|ca| p.as_path() != ca))
-            .collect();
-        if filtered.is_empty() {
-            custom_videos.iter().collect()
-        } else {
-            filtered
-        }
-    } else {
-        custom_videos.iter().collect()
-    };
-
-    let chosen = pool[seed % pool.len()];
+    let chosen = choose_local_wallpaper(&custom_videos, &load_live_history(), |path| {
+        current_active == Some(path)
+    });
     let name = chosen
         .file_name()
         .and_then(|n| n.to_str())
@@ -6743,7 +6724,12 @@ fn get_url_wallpaper_candidate(
             media.path.as_deref() == Some(path) || media.title == url_shortcut_title(path)
         })
     };
-    files.sort_by_key(|path| is_current_file(path));
+    let ranks = wallpaper_ranks(&load_live_history());
+    files.sort_by_cached_key(|path| {
+        let key = live_history_key(&path.to_string_lossy());
+        let title = live_history_key(&url_shortcut_title(path));
+        (is_current_file(path), ranks.get(&key).or_else(|| ranks.get(&title)).copied().unwrap_or(0))
+    });
 
     let mut effective_excluded = failed.clone();
     if let Some(media) = current {
@@ -6852,25 +6838,9 @@ fn get_gif_wallpaper_candidate(
     items.sort();
     items.dedup();
 
-    let pool: Vec<PathBuf> = if items.len() > 1 {
-        let filtered: Vec<_> = items
-            .iter()
-            .filter(|p| {
-                if let Some(cur_p) = current_active_path {
-                    *p != cur_p
-                } else {
-                    true
-                }
-            })
-            .cloned()
-            .collect();
-        if filtered.is_empty() { items } else { filtered }
-    } else {
-        items
-    };
-
-    let seed = get_pseudo_random() as usize;
-    let chosen = pool[seed % pool.len()].clone();
+    let chosen = choose_local_wallpaper(&items, &load_live_history(), |path| {
+        current_active_path == Some(path)
+    }).clone();
     let display_name = chosen
         .file_name()
         .and_then(|n| n.to_str())
@@ -7574,28 +7544,10 @@ fn get_custom_static_wallpaper(previous_title: Option<&str>) -> Result<(Vec<u8>,
         return Err(NO_LOCAL_WALLPAPER.to_string());
     }
 
-    let static_history = load_static_history();
-    let mut rng = rand::thread_rng();
-    let chosen = custom_images
-        .iter()
-        .filter(|path| {
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            let not_prev =
-                Some(name) != previous_title.and_then(|title| title.strip_prefix("Custom: "));
-            not_prev && !is_already_visited(&static_history, name, &path.to_string_lossy())
-        })
-        .choose(&mut rng)
-        .or_else(|| {
-            custom_images
-                .iter()
-                .filter(|path| {
-                    path.file_name().and_then(|name| name.to_str())
-                        != previous_title.and_then(|title| title.strip_prefix("Custom: "))
-                })
-                .choose(&mut rng)
-        })
-        .or_else(|| custom_images.choose(&mut rng))
-        .unwrap();
+    let previous = previous_title.and_then(|title| title.strip_prefix("Custom: "));
+    let chosen = choose_local_wallpaper(&custom_images, &load_static_history(), |path| {
+        path.file_name().and_then(|name| name.to_str()) == previous
+    });
     let name = chosen
         .file_name()
         .and_then(|n| n.to_str())
@@ -7687,9 +7639,7 @@ fn find_from_wikimedia_search(
                 }
             }
         }
-        if fallback.is_empty() {
-            fallback = candidates.clone();
-        }
+        fallback.extend(candidates.iter().cloned());
 
         let mut unvisited: Vec<_> = candidates
             .into_iter()
@@ -7724,6 +7674,8 @@ fn find_from_wikimedia_search(
         let start = seed % fallback.len();
         fallback.rotate_left(start);
     }
+    let ranks = wallpaper_ranks(history);
+    fallback.sort_by_cached_key(|(_, url)| ranks.get(&live_history_key(url)).copied().unwrap_or(0));
     if let Some((title, url)) = fallback.into_iter().next() {
         let clean_title = title.strip_prefix("File:").unwrap_or(&title);
         return Ok((format!("Wikimedia 4K: {clean_title}"), url));
@@ -9203,6 +9155,42 @@ mod tests {
     }
 
     #[test]
+    fn wallpaper_back_then_forward_keeps_the_next_image_until_a_new_branch() {
+        let mut history = VecDeque::new();
+        let mut index = 0;
+        let image = |id: &str| online_image_media(format!("https://example.com/{id}.jpg"), "Nature".into());
+        for id in ["a", "b", "c"] {
+            remember_navigation(&mut history, &mut index, &image(id));
+        }
+        index -= 1;
+        remember_navigation(&mut history, &mut index, &image("b"));
+        assert_eq!(history[index + 1].source(), image("c").source());
+        remember_navigation(&mut history, &mut index, &image("d"));
+        assert_eq!(history.len(), 3);
+        assert_eq!(history[index].source(), image("d").source());
+    }
+
+    #[test]
+    fn wallpaper_rotation_distinguishes_shared_titles_and_refreshes_recency() {
+        let mut history = Vec::new();
+        let title = "Provider · Nature";
+        let first = "https://example.com/one.mp4?token=1";
+        let second = "https://example.com/two.mp4";
+        remember_wallpaper(&mut history, title, Some(first));
+        assert!(!is_already_visited(&history, title, second));
+        remember_wallpaper(&mut history, title, Some(second));
+        let refreshed = "https://example.com/one.mp4?token=2";
+        assert!(is_already_visited(&history, title, refreshed));
+        remember_wallpaper(&mut history, title, Some(refreshed));
+        assert_eq!(history, [second, title, refreshed]);
+        let paths = ["a.jpg", "b.jpg", "c.jpg"].map(PathBuf::from);
+        let mut played = vec!["a.jpg".to_owned(), "b.jpg".to_owned()];
+        assert_eq!(choose_local_wallpaper(&paths, &played, |_| false), &paths[2]);
+        remember_wallpaper(&mut played, "c.jpg", None);
+        assert_eq!(choose_local_wallpaper(&paths, &played, |p| p == paths[0]), &paths[1]);
+    }
+
+    #[test]
     fn test_is_already_visited_matching() {
         let history = vec![
             "Wikimedia POTD: Beautiful Aurora.jpg".to_string(),
@@ -9498,7 +9486,7 @@ mod tests {
 
     #[test]
     fn online_static_catalog_returns_a_remote_stream_without_a_local_file() {
-        let media = find_online_static_media(123, 0, WallpaperSort::Random, "", None).unwrap();
+        let media = find_online_static_media(123, 0, WallpaperSort::Random, "", None, &HashSet::new()).unwrap();
         assert!(media.path.is_none());
         assert!(
             media

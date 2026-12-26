@@ -2,6 +2,18 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 26 Aralık 2026 · 1.3.15 Studio kaydı ve duvar kâğıdı geçişleri
+
+**Başlangıç** — git status, fetch origin ve log ile 67db00b doğrulandı. gh bulunamadığı için API üzerinden önceki Windows denetiminin (51847209890) başarılı olduğu kontrol edildi. Yerel Mixkit değişiklikleri çalışma kopyasında korundu.
+
+**Studio** — src/main.rs ve src/studio_slots.rs içinde on ayar tek kayıtla mod başına saklanıyor. Kaydırıcı ve Reset önizleme yapıyor, Save sonucu Saved veya Retry olarak görünüyor. Önceki ortak kayıt ait olduğu moddan okunabiliyor. Ana uygulama, ASR çalışanı, kilitler, build.rs ve Inno sürümü 1.3.15 oldu.
+
+**Duvar kâğıdı** — src/wallpaper.rs ve src/wallpaper/platform_categories.rs içinde eş başlıklı öğeler kaynaklarına göre ayrıldı. Yerel dosyalarda ve taranan sayfalarda önce yeni, liste tükendiğinde en eski öğe tercih ediliyor. Static çevrimiçi geçmişi Back ve Next ile gezilebiliyor. src/main.rs içinde Repeat ve Rotate etiketleri ayrıldı.
+
+**Denemeler** — .agents/qa.ps1 prepare ve scripts/prepare-ort.ps1 geçti. İlk Python düzenlemesinde kodlama hatası UTF-8 ile giderildi. Whisper için Ninja ile çakışan Visual Studio CMake önbellekleri ayrıldı. Ortak ayar modülündeki E0425 sonrasında Studio kodu uygulamaya taşındı. İlk setup tekrarı ve DSP öz sınaması geçti. Son .agents/qa.ps1 rust sonucunda 493 geçti, 62 atlandı. Studio mod geçişi, ortak başlıklı içerik, geçmiş sırası ve çevrimiçi gezinme sınandı. git diff --check temiz. Gerçek masaüstü ve tüm dış sağlayıcılarda uzun süreli döngü denemesi bekliyor.
+
+**Araştırma** — Microsoft donanım programı, OSSign ve EV ücretleri ile Qwen, Whisper ve NVIDIA konuşma modellerinin teknik belgeleri incelendi. Donanım üzerinde model karşılaştırması ve Microsoft sürücü imzası bekliyor.
+
 ## 26 Aralık 2026 · Dolby Atmos ve Volume Tools 1.3.14 karşılaştırması
 
 **Amaç ve dosyalar** — Paylaşılan üç Markdown belgesindeki iddialar 1.3.14 kaynaklarıyla karşılaştırıldı. [Türkçe rapor](dolby-atmos-karsilastirma-1.3.14.md) kullanım senaryolarını, tutarlılık bulgularını, yapay zekâ için sıralı işleri ve kör deney tasarımını içeriyor. README, `docs/dolby-atmos.md`, `docs/dolby-atmos-kapsamli-rapor.md`, bu günlük ve `docs/console.md` güncellendi. Uygulama, paket, aygıt ve Windows ayarları değişmedi.

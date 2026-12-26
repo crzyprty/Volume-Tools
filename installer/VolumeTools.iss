@@ -1,5 +1,5 @@
 #define AppName "Volume Tools"
-#define AppVersion "1.3.14"
+#define AppVersion "1.3.15"
 #define AppPublisher "All Tools"
 #define AppExeName "VolumeTools.exe"
 

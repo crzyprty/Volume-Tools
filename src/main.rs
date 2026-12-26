@@ -189,6 +189,8 @@ fn queue_reg_u32(name: &'static str, value: u32) {
 
 #[cfg(windows)]
 mod setting_values;
+#[cfg(windows)]
+mod studio_slots;
 
 #[cfg(all(windows, test))]
 fn queue_reg_u32(name: &'static str, value: u32) {
@@ -1787,6 +1789,7 @@ struct VolumeToolsApp {
     sound_3d_custom_elev_code: u8,
     sound_3d_hrtf_profile: usize,
     sound_3d_studio_open: bool,
+    studio_save_status: Option<bool>,
     #[cfg(windows)]
     listening_panel: listening_panel::Panel,
     sound_3d_studio_copy_idx: usize,
@@ -2139,14 +2142,14 @@ impl VolumeToolsApp {
         let sound_3d_processing_enabled = load_app_switch(SOUND_3D_PROCESSING_ENABLED_VALUE, false);
         #[cfg(not(windows))]
         let sound_3d_processing_enabled = false;
-        let sound_3d_mode = load_sound_3d_mode();
+        let (studio_base, sound_3d_mode, studio) = studio_selection(load_sound_3d_mode());
         let sound_3d_motion = load_sound_3d_motion();
         let sound_3d_reverb = load_sound_3d_reverb_percent();
         let sound_3d_intensity = load_sound_3d_intensity_percent();
         let sound_3d_room = load_sound_3d_room_percent();
         let sound_3d_elev_code = load_sound_3d_elevation_code();
         let (sound_3d_custom_profile, sound_3d_custom_room, sound_3d_custom_elev_code) =
-            load_sound_3d_custom_profile();
+            studio;
         let sound_3d_hrtf_profile = load_sound_3d_hrtf_profile();
         let mut stage = stage::Stage::load();
         if sound_3d_hrtf_profile == BASE_3D_PROFILE {
@@ -2267,13 +2270,10 @@ impl VolumeToolsApp {
             sound_3d_custom_elev_code,
             sound_3d_hrtf_profile,
             sound_3d_studio_open: false,
+            studio_save_status: None,
             #[cfg(windows)]
             listening_panel: listening_panel::Panel::load(),
-            #[cfg(windows)]
-            sound_3d_studio_copy_idx: setting_values::read("StudioBasePreset")
-                .map(|v| v as usize).filter(|v| volume_boss_dsp::ROOM_MENU.contains(v)).unwrap_or(0),
-            #[cfg(not(windows))]
-            sound_3d_studio_copy_idx: 0,
+            sound_3d_studio_copy_idx: studio_base,
             stage,
             last_stage_params: stage_params,
             last_stage_bands: stage_bands,
@@ -4039,7 +4039,8 @@ impl VolumeToolsApp {
                     if ui.add_sized(size, egui::Button::new("Back")).clicked() {
                         controller.previous_wallpaper(live);
                     }
-                    if ui.add_sized(size, egui::Button::selectable(loop_active, "Loop")).clicked() {
+                    let loop_label = if live { "Repeat" } else { "Rotate" };
+                    if ui.add_sized(size, egui::Button::selectable(loop_active, loop_label)).clicked() {
                         if live {
                             controller.set_live_repeat(!loop_active);
                         } else {
@@ -4523,7 +4524,7 @@ impl VolumeToolsApp {
                         ui.spacing_mut().item_spacing.x = 8.0;
 
                         let mode_title = SOUND_3D_MODES
-                            .get(self.sound_3d_mode)
+                            .get(self.sound_3d_studio_copy_idx)
                             .map(|(name, _)| *name)
                             .unwrap_or("Balanced");
 
@@ -4573,9 +4574,7 @@ impl VolumeToolsApp {
                         if conf.button(RichText::new("Conf").size(9.).strong().color(GOLD))
                             .clicked()
                         {
-                            if volume_boss_dsp::ROOM_MENU.contains(&self.sound_3d_mode) {
-                                self.sound_3d_studio_copy_idx = self.sound_3d_mode;
-                            }
+                            self.studio_save_status = None;
                             self.sound_3d_studio_open = true;
                         }
 
@@ -4690,17 +4689,14 @@ impl VolumeToolsApp {
                                                         let (name, desc) = &SOUND_3D_MODES[i];
                                                         let is_sel =
                                                             self.sound_3d_processing_enabled
-                                                                && self.sound_3d_mode == i;
+                                                                && self.sound_3d_studio_copy_idx == i;
                                                         if ui
                                                             .selectable_label(is_sel, *name)
                                                             .on_hover_text(*desc)
                                                             .clicked()
                                                         {
-                                                            self.sound_3d_mode = i;
+                                                            self.select_studio_preset(i, false);
                                                             ui.close();
-                                                            #[cfg(windows)]
-                                                            save_sound_3d_mode(i);
-                                                            self.activate_3d_selection(true);
                                                         }
                                                     }
                                                 })
@@ -4810,6 +4806,27 @@ impl VolumeToolsApp {
             });
     }
 
+    fn select_studio_preset(&mut self, mode: usize, reset: bool) {
+        let (_, engine_mode, (profile, room, elevation)) = if reset {
+            (mode, mode, studio_factory(mode))
+        } else {
+            studio_selection(mode)
+        };
+        self.studio_save_status = None;
+        self.sound_3d_studio_copy_idx = mode;
+        self.sound_3d_mode = engine_mode;
+        self.sound_3d_custom_profile = profile;
+        self.sound_3d_custom_room_percent = room;
+        self.sound_3d_custom_elev_code = elevation;
+        self.sound_3d_room_percent = 0;
+        self.sound_3d_elevation_code = 0;
+        save_sound_3d_room_percent(0);
+        save_sound_3d_elevation_code(0);
+        save_sound_3d_mode(mode);
+        self.apply_custom_3d_profile();
+        self.activate_3d_selection(true);
+    }
+
     fn show_sound_3d_studio(&mut self, ui: &mut egui::Ui, card_width: f32) {
         let oled = self.oled_mode;
         let inner_w = APP_CARD_WIDTH.min(card_width) - 30.0;
@@ -4821,34 +4838,11 @@ impl VolumeToolsApp {
             let custom_idx = volume_boss_dsp::SOUND_3D_CUSTOM_MODE as usize;
             if app.sound_3d_mode != custom_idx {
                 app.sound_3d_mode = custom_idx;
-                #[cfg(windows)]
-                save_sound_3d_mode(custom_idx);
                 app.apply_3d_params();
             }
             if !app.sound_3d_enabled || !app.sound_3d_processing_enabled {
                 app.activate_3d_selection(true);
             }
-        };
-
-        let restore_preset = |app: &mut Self| {
-            let mode = app.sound_3d_studio_copy_idx;
-            let (profile, room, elevation) = studio_defaults(mode);
-            let code = volume_boss_dsp::encode_elevation_opt(Some(elevation));
-            app.sound_3d_custom_profile = profile;
-            app.sound_3d_custom_room_percent = room;
-            app.sound_3d_custom_elev_code = code;
-            app.sound_3d_room_percent = 0;
-            app.sound_3d_elevation_code = 0;
-            #[cfg(windows)]
-            {
-                queue_reg_u32("StudioBasePreset", mode as u32);
-                save_sound_3d_room_percent(0);
-                save_sound_3d_elevation_code(0);
-                save_sound_3d_custom_profile(profile, room, code);
-            }
-            activate_custom(app);
-            app.apply_custom_3d_profile();
-            app.apply_3d_ext();
         };
 
         // 440 x 40 including the frame stroke and both margins.
@@ -4885,18 +4879,26 @@ impl VolumeToolsApp {
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let action_size = [66., 24.];
-                        let save = egui::Button::new(RichText::new("Save").size(10.5).strong()
+                        let label = match self.studio_save_status {
+                            Some(true) => "Saved",
+                            Some(false) => "Retry",
+                            None => "Save",
+                        };
+                        let save = egui::Button::new(RichText::new(label).size(10.5).strong()
                             .color(Color32::from_rgb(24, 20, 8))).fill(GOLD).corner_radius(5.);
                         if ui.add_sized(action_size, save).clicked() {
-                            #[cfg(windows)]
-                            {
-                                queue_reg_u32("StudioBasePreset", self.sound_3d_studio_copy_idx as u32);
-                                save_sound_3d_custom_profile(
-                                    self.sound_3d_custom_profile,
-                                    self.sound_3d_custom_room_percent,
-                                    self.sound_3d_custom_elev_code,
-                                );
+                            let mode = self.sound_3d_studio_copy_idx;
+                            let saved = save_studio_slot(mode, (
+                                self.sound_3d_custom_profile,
+                                self.sound_3d_custom_room_percent,
+                                self.sound_3d_custom_elev_code,
+                            ));
+                            self.studio_save_status = Some(saved);
+                            if saved {
+                                save_sound_3d_mode(mode);
                             }
+                            self.apply_custom_3d_profile();
+                            self.apply_3d_ext();
                             activate_custom(self);
                         }
 
@@ -4910,7 +4912,7 @@ impl VolumeToolsApp {
                             .on_hover_text("Restore the selected preset")
                             .clicked()
                         {
-                            restore_preset(self);
+                            self.select_studio_preset(self.sound_3d_studio_copy_idx, true);
                         }
                     });
                 });
@@ -4949,8 +4951,7 @@ impl VolumeToolsApp {
                                         .on_hover_text(*desc)
                                         .clicked()
                                     {
-                                        self.sound_3d_studio_copy_idx = i;
-                                        restore_preset(self);
+                                        self.select_studio_preset(i, false);
                                     }
                                 }
                             });
@@ -5111,12 +5112,7 @@ impl VolumeToolsApp {
                 }
 
                 if profile_dirty || ext_dirty {
-                    #[cfg(windows)]
-                    save_sound_3d_custom_profile(
-                        self.sound_3d_custom_profile,
-                        self.sound_3d_custom_room_percent,
-                        self.sound_3d_custom_elev_code,
-                    );
+                    self.studio_save_status = None;
                     activate_custom(self);
                     if profile_dirty {
                         self.apply_custom_3d_profile();
@@ -5177,7 +5173,7 @@ impl VolumeToolsApp {
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let mname = SOUND_3D_MODES
-                            .get(self.sound_3d_mode)
+                            .get(self.sound_3d_studio_copy_idx)
                             .map(|(n, _)| *n)
                             .unwrap_or("Balanced");
                         let mname = if self.sound_3d_processing_enabled { mname } else { "Off" };
@@ -5709,6 +5705,60 @@ fn paint_horizontal_bar(
             egui::StrokeKind::Outside,
         );
     }
+}
+
+type StudioProfile = (volume_boss_dsp::Sound3dModeProfile, u32, u8);
+
+fn studio_factory(mode: usize) -> StudioProfile {
+    let (profile, room, elevation) = studio_defaults(mode);
+    (profile, room, volume_boss_dsp::encode_elevation_opt(Some(elevation)))
+}
+
+// Only the DSP needs the custom mode ID. Both menus retain the base preset.
+fn studio_selection(mode: usize) -> (usize, usize, StudioProfile) {
+    #[cfg(windows)]
+    {
+        let custom = volume_boss_dsp::SOUND_3D_CUSTOM_MODE as usize;
+        let legacy_base = setting_values::read("StudioBasePreset")
+            .map(|v| v as usize)
+            .filter(|v| volume_boss_dsp::ROOM_MENU.contains(v))
+            .unwrap_or(0);
+        let base = if mode == custom { legacy_base } else { mode };
+        if let Some(profile) = studio_slots::studio_slot(base) {
+            return (base, custom, profile);
+        }
+        if base == legacy_base && setting_values::read(SOUND_3D_CUSTOM_LO_VALUE).is_some() {
+            return (base, custom, load_sound_3d_custom_profile());
+        }
+        return (base, base, studio_factory(base));
+    }
+    #[cfg(not(windows))]
+    (mode, mode, studio_factory(mode))
+}
+
+fn save_studio_slot(mode: usize, profile: StudioProfile) -> bool {
+    #[cfg(windows)]
+    return studio_slots::save_studio_slot(mode, profile).is_ok();
+    #[cfg(not(windows))]
+    false
+}
+
+#[cfg(windows)]
+#[test]
+fn studio_save_survives_switch_and_reload() {
+    let mut balanced = studio_factory(0);
+    balanced.0.side_expansion = 2.01;
+    balanced.0.wet_gain = 0.36;
+    balanced.1 = 72;
+    balanced.2 = volume_boss_dsp::encode_elevation_opt(Some(-32));
+    assert!(save_studio_slot(0, balanced));
+    assert_eq!(studio_selection(2).1, 2);
+    let other = studio_factory(2);
+    assert!(save_studio_slot(2, other));
+    assert_ne!(studio_factory(0), balanced);
+    save_sound_3d_mode(0);
+    assert_eq!(studio_selection(load_sound_3d_mode()), (0, 27, balanced));
+    assert_eq!(studio_selection(2), (2, 27, other));
 }
 
 fn studio_defaults(mode: usize) -> (volume_boss_dsp::Sound3dModeProfile, u32, i8) {
@@ -7682,7 +7732,7 @@ fn load_sound_3d_custom_profile() -> (volume_boss_dsp::Sound3dModeProfile, u32, 
     (volume_boss_dsp::get_sound_3d_mode_profile(0), 50, 0)
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, test))]
 fn save_sound_3d_custom_profile(
     profile: volume_boss_dsp::Sound3dModeProfile,
     room_percent: u32,

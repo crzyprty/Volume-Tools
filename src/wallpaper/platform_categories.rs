@@ -55,18 +55,9 @@ pub(super) struct PlatformMedia {
 }
 
 fn order_unplayed_then_oldest(media: &mut [PlatformMedia], history: &[String]) {
+    let ranks = super::wallpaper_ranks(history);
     media.sort_by_cached_key(|item| {
-        let url_key = live_history_key(&item.url);
-        let title_key = live_history_key(&item.title);
-        history
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(index, entry)| {
-                let key = live_history_key(entry);
-                (key == url_key || key == title_key).then_some(index + 1)
-            })
-            .unwrap_or(0)
+        ranks.get(&live_history_key(&item.url)).copied().unwrap_or(0)
     });
 }
 
@@ -628,9 +619,7 @@ impl Feed {
                 }
                 break;
             }
-            if fallback.is_empty() {
-                fallback = media.clone();
-            }
+            fallback.extend(media.iter().cloned());
             let mut unvisited: Vec<_> = media
                 .into_iter()
                 .filter(|item| !is_already_visited(history, &item.title, &item.url))
@@ -669,6 +658,7 @@ impl Feed {
                 if sort == WallpaperSort::Random {
                     root_media.shuffle(&mut rng);
                 }
+                order_unplayed_then_oldest(&mut root_media, history);
                 return Ok(root_media);
             }
         }
@@ -765,7 +755,7 @@ impl Feed {
                         if path.strip_prefix('/')?.contains('/') {
                             return None;
                         }
-                        (path.to_owned(), value.attr("title").unwrap_or(label))
+                        (path.to_owned(), value.attr("title").unwrap_or(path.trim_matches('/')))
                     }
                     105 | 106 => {
                         let raw = value.attr("href")?;
@@ -785,7 +775,7 @@ impl Feed {
                         {
                             return None;
                         }
-                        (path.to_owned(), value.attr("title").unwrap_or(label))
+                        (path.to_owned(), value.attr("title").unwrap_or(path.trim_matches('/')))
                     }
                     _ => {
                         let url = value.attr("data-src")?;
@@ -817,6 +807,10 @@ impl Feed {
                 .cloned()
                 .collect();
             if unvisited.is_empty() {
+                let ranks = super::wallpaper_ranks(history);
+                matches.sort_by_cached_key(|item| {
+                    ranks.get(&live_history_key(&item.title)).copied().unwrap_or(0)
+                });
                 unvisited = matches;
             }
             return unvisited
