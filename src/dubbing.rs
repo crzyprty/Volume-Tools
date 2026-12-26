@@ -48,11 +48,21 @@ pub enum TranslationProvider {
     Groq,
     Mistral,
     DeepSeek,
+    Cerebras,
+    SambaNova,
+    TogetherAi,
+    FireworksAi,
+    Nvidia,
+    DeepInfra,
+    Zai,
+    Cohere,
+    MiniMax,
+    Scaleway,
     Custom,
 }
 
 impl TranslationProvider {
-    pub const SERVICES: [Self; 11] = [
+    pub const SERVICES: [Self; 21] = [
         Self::Local,
         Self::OpenRouter,
         Self::HuggingFace,
@@ -63,6 +73,16 @@ impl TranslationProvider {
         Self::Groq,
         Self::Mistral,
         Self::DeepSeek,
+        Self::Cerebras,
+        Self::SambaNova,
+        Self::TogetherAi,
+        Self::FireworksAi,
+        Self::Nvidia,
+        Self::DeepInfra,
+        Self::Zai,
+        Self::Cohere,
+        Self::MiniMax,
+        Self::Scaleway,
         Self::Custom,
     ];
 
@@ -78,6 +98,16 @@ impl TranslationProvider {
             Self::Groq => "Groq",
             Self::Mistral => "Mistral",
             Self::DeepSeek => "DeepSeek",
+            Self::Cerebras => "Cerebras",
+            Self::SambaNova => "SambaNova",
+            Self::TogetherAi => "Together AI",
+            Self::FireworksAi => "Fireworks AI",
+            Self::Nvidia => "NVIDIA NIM",
+            Self::DeepInfra => "DeepInfra",
+            Self::Zai => "Z.ai",
+            Self::Cohere => "Cohere",
+            Self::MiniMax => "MiniMax",
+            Self::Scaleway => "Scaleway",
             Self::Custom => "Custom API",
         }
     }
@@ -94,18 +124,13 @@ impl TranslationProvider {
 
     fn from_registry(value: &str) -> Self {
         match value.to_ascii_lowercase().as_str() {
-            "local" => Self::Local,
-            "hugging face" | "huggingface" => Self::HuggingFace,
-            "openrouter" => Self::OpenRouter,
-            "google" | "gemini" | "google ai studio" | "ai studio" | "google gemini" => Self::AiStudio,
-            "deepl" => Self::DeepL,
-            "microsoft translator" => Self::Microsoft,
-            "openai" => Self::OpenAi,
-            "groq" => Self::Groq,
-            "mistral" => Self::Mistral,
-            "deepseek" => Self::DeepSeek,
-            "custom" | "custom api" => Self::Custom,
-            _ => Self::Local,
+            "huggingface" => Self::HuggingFace,
+            "google" | "gemini" | "ai studio" | "google gemini" => Self::AiStudio,
+            "custom" => Self::Custom,
+            _ => Self::SERVICES
+                .into_iter()
+                .find(|provider| provider.label().eq_ignore_ascii_case(value))
+                .unwrap_or(Self::Local),
         }
     }
 }
@@ -118,7 +143,7 @@ struct ChatEndpoint {
     default_model: &'static str,
 }
 
-const CHAT_ENDPOINTS: [ChatEndpoint; 6] = [
+const CHAT_ENDPOINTS: [ChatEndpoint; 16] = [
     ChatEndpoint {
         provider: TranslationProvider::HuggingFace,
         base: "https://router.huggingface.co/v1",
@@ -160,6 +185,76 @@ const CHAT_ENDPOINTS: [ChatEndpoint; 6] = [
         key_value: "DeepSeekTranslationKeyProtected",
         model_value: "DeepSeekTranslationModel",
         default_model: "deepseek-chat",
+    },
+    ChatEndpoint {
+        provider: TranslationProvider::Cerebras,
+        base: "https://api.cerebras.ai/v1",
+        key_value: "CerebrasTranslationKeyProtected",
+        model_value: "CerebrasTranslationModel",
+        default_model: "gpt-oss-120b",
+    },
+    ChatEndpoint {
+        provider: TranslationProvider::SambaNova,
+        base: "https://api.sambanova.ai/v1",
+        key_value: "SambaNovaTranslationKeyProtected",
+        model_value: "SambaNovaTranslationModel",
+        default_model: "gpt-oss-120b",
+    },
+    ChatEndpoint {
+        provider: TranslationProvider::TogetherAi,
+        base: "https://api.together.ai/v1",
+        key_value: "TogetherAiTranslationKeyProtected",
+        model_value: "TogetherAiTranslationModel",
+        default_model: "Qwen/Qwen3.5-9B",
+    },
+    ChatEndpoint {
+        provider: TranslationProvider::FireworksAi,
+        base: "https://api.fireworks.ai/inference/v1",
+        key_value: "FireworksAiTranslationKeyProtected",
+        model_value: "FireworksAiTranslationModel",
+        default_model: "accounts/fireworks/models/glm-5p3-flash",
+    },
+    ChatEndpoint {
+        provider: TranslationProvider::Nvidia,
+        base: "https://integrate.api.nvidia.com/v1",
+        key_value: "NvidiaTranslationKeyProtected",
+        model_value: "NvidiaTranslationModel",
+        default_model: "google/gemma-3-4b-it",
+    },
+    ChatEndpoint {
+        provider: TranslationProvider::DeepInfra,
+        base: "https://api.deepinfra.com/v1/openai",
+        key_value: "DeepInfraTranslationKeyProtected",
+        model_value: "DeepInfraTranslationModel",
+        default_model: "deepseek-ai/DeepSeek-V4-Flash-0731",
+    },
+    ChatEndpoint {
+        provider: TranslationProvider::Zai,
+        base: "https://api.z.ai/api/paas/v4",
+        key_value: "ZaiTranslationKeyProtected",
+        model_value: "ZaiTranslationModel",
+        default_model: "glm-5.4",
+    },
+    ChatEndpoint {
+        provider: TranslationProvider::Cohere,
+        base: "https://api.cohere.ai/compatibility/v1",
+        key_value: "CohereTranslationKeyProtected",
+        model_value: "CohereTranslationModel",
+        default_model: "command-a-plus-05-2026",
+    },
+    ChatEndpoint {
+        provider: TranslationProvider::MiniMax,
+        base: "https://api.minimax.io/v1",
+        key_value: "MiniMaxTranslationKeyProtected",
+        model_value: "MiniMaxTranslationModel",
+        default_model: "MiniMax-M4",
+    },
+    ChatEndpoint {
+        provider: TranslationProvider::Scaleway,
+        base: "https://api.scaleway.ai/v1",
+        key_value: "ScalewayTranslationKeyProtected",
+        model_value: "ScalewayTranslationModel",
+        default_model: "llama-3.1-8b-instruct",
     },
 ];
 
@@ -363,12 +458,9 @@ fn validate_provider(settings: &TranslationSettings) -> Result<(), String> {
             require_service_key(&settings.microsoft_api_key, settings.provider)?;
             microsoft_region(&settings.microsoft_region)?;
         }
-        provider @ (TranslationProvider::OpenAi
-        | TranslationProvider::HuggingFace
-        | TranslationProvider::OpenRouter
-        | TranslationProvider::Groq
-        | TranslationProvider::Mistral
-        | TranslationProvider::DeepSeek) => {
+        TranslationProvider::Custom => validate_custom_configuration(settings)?,
+        TranslationProvider::Local => {}
+        provider => {
             let index = provider
                 .chat_index()
                 .ok_or_else(|| format!("Unsupported chat provider: {}", provider.label()))?;
@@ -378,8 +470,6 @@ fn validate_provider(settings: &TranslationSettings) -> Result<(), String> {
                 return Err(format!("Choose a {} model", provider.label()));
             }
         }
-        TranslationProvider::Custom => validate_custom_configuration(settings)?,
-        TranslationProvider::Local => {}
     }
     Ok(())
 }
@@ -394,7 +484,11 @@ fn resolve_local_languages(
     }
     settings.local.validate(source, target)?;
     let source = source
-        .map(models::language_code)
+        .map(|tag| match tag {
+            "zh-TW" | "zh-HK" => tag.to_owned(),
+            "yue-HK" => "zh-HK".to_owned(),
+            _ => models::language_code(tag),
+        })
         .or_else(|| settings.local.fixed_source().map(str::to_owned))
         .unwrap_or_else(|| {
             if target.starts_with("en-") {
@@ -404,7 +498,10 @@ fn resolve_local_languages(
             }
             .into()
         });
-    let dst = if matches!(settings.local.mt, models::Mt::Hy | models::Mt::Hy7 | models::Mt::Nllb | models::Mt::Plamo | models::Mt::Vox | models::Mt::Gemma) {
+    let mt = settings.local.mt;
+    let dst = if matches!(mt, models::Mt::Hy | models::Mt::Hy7 | models::Mt::Nllb)
+        || (mt.python() && mt != models::Mt::Madlad)
+    {
         source_lang_short(target).ok_or("Unsupported target language")?
     } else {
         models::language_code(target)
@@ -1162,6 +1259,13 @@ fn parse_custom_text(body: &str) -> Option<String> {
         .field("message")?
         .field_str("content")
         .map(str::trim)
+        .and_then(|text| {
+            if text.starts_with("<think>") {
+                text.split_once("</think>").map(|(_, answer)| answer.trim())
+            } else {
+                Some(text)
+            }
+        })
         .filter(|text| !text.is_empty())
         .map(str::to_string)
 }
@@ -1289,14 +1393,17 @@ fn parse_chat_model_ids(
         id: String,
         active: Option<bool>,
         capabilities: Option<Capabilities>,
+        #[serde(rename = "type")]
+        kind: Option<String>,
     }
     #[derive(serde::Deserialize)]
-    struct List {
-        data: Vec<Model>,
+    #[serde(untagged)]
+    enum List {
+        Standard { data: Vec<Model> },
+        Bare(Vec<Model>),
     }
-    let list: List = serde_json::from_reader(reader)?;
-    let mut models: Vec<_> = list
-        .data
+    let (List::Standard { data } | List::Bare(data)) = serde_json::from_reader(reader)?;
+    let mut models: Vec<_> = data
         .into_iter()
         .filter(|model| {
             if model.id.trim().is_empty() || model.active == Some(false) {
@@ -1309,6 +1416,12 @@ fn parse_chat_model_ids(
                     .as_ref()
                     .and_then(|capabilities| capabilities.completion_chat)
                     .unwrap_or_else(|| !model.id.contains("embed") && !model.id.contains("ocr")),
+                TranslationProvider::TogetherAi => model.kind.as_deref().is_none_or(|kind| kind == "chat"),
+                TranslationProvider::Nvidia | TranslationProvider::DeepInfra | TranslationProvider::FireworksAi => {
+                    let name = model.id.to_ascii_lowercase();
+                    !["embed", "rerank", "guard", "safety", "whisper", "tts", "detector", "flux-", "stable-diffusion"]
+                        .iter().any(|part| name.contains(part))
+                }
                 TranslationProvider::Groq => ["whisper", "guard", "tts", "orpheus", "embed"]
                     .into_iter()
                     .all(|name| !model.id.contains(name)),

@@ -61,8 +61,8 @@ impl SmartMatch {
         use Asr::*;
         let tier = match c.asr {
             LargeV3 | LargeV2 | QwenLarge | Cohere | OmniLarge => 3,
-            LargeV3Turbo | Turbo | LargeV3Q5 | LargeV2Q5 | Qwen | ParakeetV3 => 2,
-            Medium | Small | Omni | Dolphin | Sense => 1,
+            LargeV3Turbo | LargeV3TurboQ8 | Turbo | LargeV3Q5 | LargeV2Q5 | Qwen | ParakeetV3 => 2,
+            Medium | MediumQ5 | MediumQ8 | Small | SmallQ8 | SmallFull | Omni | Dolphin | Sense => 1,
             _ => 0,
         };
         // Leave room for recognition, synthesis and the desktop on CPU-only systems.

@@ -133,6 +133,13 @@ pub(super) fn language(tag: &str) -> Option<&'static str> {
     })
 }
 
+fn language_name(code: &str) -> &str {
+    crate::languages::TARGET_LANGUAGES
+        .iter()
+        .find(|(tag, _, _)| super::source_lang_short(tag).as_deref() == Some(code))
+        .map_or(code, |(_, name, _)| *name)
+}
+
 pub(super) struct Worker {
     process: Child,
     input: ChildStdin,
@@ -183,12 +190,9 @@ impl Worker {
         source: &str,
         target: &str,
     ) -> Result<String, String> {
-        let name = crate::languages::TARGET_LANGUAGES
-            .iter()
-            .find(|(tag, _, _)| super::source_lang_short(tag).as_deref() == Some(target))
-            .map_or(target, |(_, name, _)| *name);
         let request = serde_json::json!({"text":text, "source":source, "target":target,
-            "target_name":name,"from_tag":language(source),"to_tag":language(target)});
+            "source_name":language_name(source), "target_name":language_name(target),
+            "from_tag":language(source),"to_tag":language(target)});
         writeln!(self.input, "{request}").map_err(|_| "Translation worker stopped")?;
         let reply = self
             .replies

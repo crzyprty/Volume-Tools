@@ -521,6 +521,91 @@ const IRINA: Archive = Archive {
         url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ru_RU-irina-medium-int8.tar.bz2",
     },
 };
+// The archive, ONNX model and token table each have a content pin.
+// The release uses the same naming convention for all ten Piper voices.
+macro_rules! piper_voice {
+    ($label:literal, $details:literal, $language:literal, $stem:literal,
+     $archive_bytes:literal, $archive_hash:literal, $onnx_bytes:literal, $onnx_hash:literal,
+     $tokens_bytes:literal, $tokens_hash:literal) => {
+        Archive {
+            label: $label,
+            details: $details,
+            languages: $language,
+            folder: concat!("vits-piper-", $stem, "-int8"),
+            file: concat!($stem, ".onnx"),
+            download: Model {
+                name: concat!("vits-piper-", $stem, "-int8.tar.bz2"),
+                bytes: $archive_bytes,
+                sha256: $archive_hash,
+                url: concat!("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-", $stem, "-int8.tar.bz2"),
+            },
+            files: &[
+                (concat!($stem, ".onnx"), $onnx_bytes, $onnx_hash),
+                ("tokens.txt", $tokens_bytes, $tokens_hash),
+            ],
+        }
+    };
+}
+const FABER: Archive = piper_voice!(
+    "Faber · PT", "Piper · Brazilian Portuguese · 21 MB", "pt", "pt_BR-faber-medium",
+    21336772, "dbc8b1d7d729fd417ea78a350ed35696c928770ac93513d3f507bd4e88eee3fd",
+    18681781, "ee093c2dff254412682496508241ff50ade0cd356288cce1ee1617532fa9fd63",
+    907, "2619c1a9de1bcf928162f40c583caf39368cfd6b2340c7bcad51dc634411ec36"
+);
+const PIM: Archive = piper_voice!(
+    "Pim · NL", "Piper · Dutch · 21 MB", "nl", "nl_NL-pim-medium",
+    21127183, "10433635e34020dced7067b84880c2c7b91c1b9b861e9be8b1a832ead891880e",
+    19329159, "2e199c910d9c14058d41e097ae6601631cadfbf3cd649325cf53ce3e85d729ff",
+    968, "e8a50ae0c75612d18cfcf3f90800dca79f961e3ed97f9574f3535194469187fd"
+);
+const GOSIA: Archive = piper_voice!(
+    "Gosia · PL", "Piper · Polish · 21 MB", "pl", "pl_PL-gosia-medium",
+    21109262, "72acac4c4b031725c41a61b3af0314a3d30e1ec2cd83ee410ea5f9e6d2d9d4fb",
+    18681768, "1655002e59aa148cf1039b5fc652301fc0ad94372aee4cdc7954b03fb2a959ff",
+    907, "2619c1a9de1bcf928162f40c583caf39368cfd6b2340c7bcad51dc634411ec36"
+);
+const LISA: Archive = piper_voice!(
+    "Lisa · SV", "Piper · Swedish · 21 MB", "sv", "sv_SE-lisa-medium",
+    21122674, "8197eb923bd25b7801e594733fe4945f4cc86d7148339e696a3eb8758fc7162a",
+    19320503, "1c6f151fcef00097a3efd4d619e1d63174ba9b2ce0da2dc1725b369c4359c992",
+    940, "ef3a7e4a8d1af0c9d4dc45aaae1a6242ebe24a7ed6f3d025a49eb29682784c6d"
+);
+const LADA: Archive = piper_voice!(
+    "Lada · UK", "Piper · Ukrainian · 13 MB", "uk", "uk_UA-lada-x_low",
+    13332976, "5ba331ec01c811d605951c30ad7f9f57dfe87aaaefb9295c83012867db14a91a",
+    7855972, "51060a5b3efb76c74f715e8abf681823470d6b7fcbc0adfd26fae4452d48c1f7",
+    763, "42d1a69ed2b91a51928a711aa228ed9f3dc021c6d359a3e9c4f37eb1d20f80bd"
+);
+const JIRKA: Archive = piper_voice!(
+    "Jirka · CS", "Piper · Czech · 21 MB", "cs", "cs_CZ-jirka-medium",
+    21002417, "45377b35ce823eaac5d76a5530b48fb5ad386a4e07db6ff36aa7c417d6bd0a6d",
+    18579711, "29f4b76a62b985301237b341fcb0064b5ec957d3916159dd95e9e6abb9c4e571",
+    954, "620e1aecf1a68fea3ba5850d137b0138fa2037c9b372dad13b95a2a215d0849a"
+);
+const HARRI: Archive = piper_voice!(
+    "Harri · FI", "Piper · Finnish · 21 MB", "fi", "fi_FI-harri-medium",
+    20984753, "b69b4c4465787dd4b9778d16b812ed7577a4051551cd87b88e0762309499c3c5",
+    18579714, "fd6607793dd7a6d912ea9cd2924d410163329b8408cb7910a3c5088078deaa02",
+    921, "87c8ef66eae5473ed0cc0366b3964c736ca6c5f676c979522ea31234e47430b9"
+);
+const RAPUNZELINA: Archive = piper_voice!(
+    "Rapunzelina · EL", "Piper · Greek · 21 MB", "el", "el_GR-rapunzelina-low",
+    21090546, "1fbab58d6380dda2a392ef531de89e8d1202d2dca804db7ebcff5be2b30c823a",
+    18555545, "80c2f9736ea0827aeb63c90257c38e2a280e98dec2777c5aa3b6f42ac1823062",
+    763, "42d1a69ed2b91a51928a711aa228ed9f3dc021c6d359a3e9c4f37eb1d20f80bd"
+);
+const KAREEM: Archive = piper_voice!(
+    "Kareem · AR", "Piper · Jordanian Arabic · 21 MB", "ar", "ar_JO-kareem-medium",
+    20968771, "215910431bbe8236b77242b19d869a4eda6073e9cd424bec45b6d4a59a790d82",
+    18579711, "71ff7b08354a3c9a15859fdb9533499bc51df6b431867773a864f8c9c7c3c9a1",
+    954, "620e1aecf1a68fea3ba5850d137b0138fa2037c9b372dad13b95a2a215d0849a"
+);
+const VAIS1000: Archive = piper_voice!(
+    "VAIS1000 · VI", "Piper · Vietnamese · 22 MB", "vi", "vi_VN-vais1000-medium",
+    21574925, "60e8b82a27cfb9bfa527f5789f0879d02ec73a7397659973b937c823c326d5dd",
+    18579717, "93629ce587c330f3da1f62c691175f2fbe3f1aa4d84f9a05239cb2fd97b9da95",
+    921, "87c8ef66eae5473ed0cc0366b3964c736ca6c5f676c979522ea31234e47430b9"
+);
 impl Asr {
     pub(super) fn archive(self) -> Option<&'static Archive> {
         match self {
@@ -551,6 +636,16 @@ impl Voice {
             Self::Davefx => Some(&DAVEFX),
             Self::Paola => Some(&PAOLA),
             Self::Irina => Some(&IRINA),
+            Self::Faber => Some(&FABER),
+            Self::Pim => Some(&PIM),
+            Self::Gosia => Some(&GOSIA),
+            Self::Lisa => Some(&LISA),
+            Self::Lada => Some(&LADA),
+            Self::Jirka => Some(&JIRKA),
+            Self::Harri => Some(&HARRI),
+            Self::Rapunzelina => Some(&RAPUNZELINA),
+            Self::Kareem => Some(&KAREEM),
+            Self::Vais1000 => Some(&VAIS1000),
             _ => None,
         }
     }

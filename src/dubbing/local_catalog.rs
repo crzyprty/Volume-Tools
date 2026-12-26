@@ -5,6 +5,7 @@ pub(super) struct Pair {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mt {
+    Hy15Small, Hy15Large, MBart, Hy2Small, Qwen3Instruct, Qwen3Large, Hy2Large, Riva, Tower, Tri,
  Index2, Gemma, Plamo, Madlad, Vox, Nllb, Index9,
  #[default] M2M, Hy, Hy7, Opus, M2Fp32, M2Fp16, M2Q4, M2Bnb4, M2Int8, M2Uint8,
  OpusArEn,
@@ -37,6 +38,16 @@ pub enum Mt {
 }
 impl Mt {
  pub const MENU:&'static [(Self,&'static str,&'static str)]=&[
+    (Self::Hy15Small, "HY-MT1.5 1.8B", "4.09 GB · 36 languages · Python 3.12"),
+    (Self::Hy15Large, "HY-MT1.5 7B", "16.08 GB · 36 languages · Python 3.12"),
+    (Self::MBart, "mBART-50", "2.45 GB · 50 languages · Python 3.12"),
+    (Self::Hy2Small, "HY-MT2 1.8B", "4.09 GB · 36 languages · Python 3.12"),
+    (Self::Qwen3Instruct, "Qwen3 4B Instruct", "8.06 GB · Chat model · Python 3.12"),
+    (Self::Qwen3Large, "Qwen3 8B", "16.40 GB · Chat model · Python 3.12"),
+    (Self::Hy2Large, "HY-MT2 7B", "16.08 GB · 36 languages · Python 3.12"),
+    (Self::Riva, "Riva Translate 4B v2", "8.38 GB · To/from EN · Python 3.12"),
+    (Self::Tower, "TowerInstruct 7B", "26.96 GB · 10 languages · Python 3.12"),
+    (Self::Tri, "Tri Translation 1.8B", "7.25 GB · EN/KO/JA/ZH · Python 3.12"),
     (Self::Index2,"Index-Translate 2B","4.57 GB · Python 3.12"),
     (Self::Gemma,"TranslateGemma 4B","8.64 GB · HF access · Python 3.12"),
     (Self::Plamo,"PLaMo 3 Translate 0.8B","1.78 GB · Python 3.12"),
@@ -83,6 +94,7 @@ impl Mt {
     (Self::OpusZhEn,"OPUS ZH → EN","119 MB · Only ZH → EN · CPU INT8"),
 ];pub(super) fn pair(self)->Option<&'static Pair> {
  match self {
+    Self::Hy15Small | Self::Hy15Large | Self::MBart | Self::Hy2Small | Self::Qwen3Instruct | Self::Qwen3Large | Self::Hy2Large | Self::Riva | Self::Tower | Self::Tri => None,
     Self::Index2|Self::Gemma|Self::Plamo|Self::Madlad|Self::Vox|Self::Nllb|Self::Index9|Self::Opus|Self::M2Fp32|Self::M2Fp16|Self::M2Q4|Self::M2Bnb4|Self::M2Int8|Self::M2Uint8|Self::M2M|Self::Hy|Self::Hy7=>None,
     Self::OpusArEn=>Some(&Pair{source:"ar",target:"en",start:62833,folder:"opus-ar-en",files:&[
     Model {name:"decoder_model_merged_quantized.onnx", bytes:59094632, sha256:"cdb25ae736afe9d48035b0ea311ab4b25f315810fab7f3c6f6cb0d8d87af35fa", url:"https://huggingface.co/Xenova/opus-mt-ar-en/resolve/09c7556866400dcc53562ba8d7035119e7d9a2c1/onnx/decoder_model_merged_quantized.onnx"},
@@ -223,6 +235,16 @@ impl Mt {
  }
  pub(super) fn pack(self)->(&'static str,&'static [Model]){
     match self {
+    Self::Hy15Small => ("hy15-18b", HY15_18B),
+    Self::Hy15Large => ("hy15-7b", HY15_7B),
+    Self::MBart => ("mbart-50", MBART_50),
+    Self::Hy2Small => ("hy2-18b", HY2_18B),
+    Self::Qwen3Instruct => ("qwen3-4b", QWEN3_4B),
+    Self::Qwen3Large => ("qwen3-8b", QWEN3_8B),
+    Self::Hy2Large => ("hy2-7b", HY2_7B),
+    Self::Riva => ("riva-4b", RIVA_4B),
+    Self::Tower => ("tower-7b", TOWER_7B),
+    Self::Tri => ("tri-18b", TRI_18B),
     Self::Index2=>("index-2b",INDEX2),
     Self::Gemma=>("gemma-4b",GEMMA),
     Self::Plamo=>("plamo-08b",PLAMO),

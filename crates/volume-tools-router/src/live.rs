@@ -1697,9 +1697,7 @@ fn process_capture_bytes(
             return;
         }
         if render_mask & !0xfff != 0 {
-            if packed_eq & volume_boss_dsp::SOUND_3D_FLAG_ENABLED == 0 {
-                dsp.height_angle = 0.;
-            }
+            // The disabled profile targets zero. Keep the current angle for the fade back to the bed.
             remap_heights(
                 samples, capture_channels, render_samples, render_mask, personal.height_pct,
                 &mut dsp.height_angle, dsp.rate,

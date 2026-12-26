@@ -1609,6 +1609,7 @@ impl Spatial3dEngine {
             self.ema_a_25ms = (-1.0 / (sr * 0.025)).exp();
             self.smooth_a_32ms = 1.0 - (-1.0 / (sr * 0.032)).exp();
             self.lp_a_1ms = (-1.0 / (sr * 0.001)).exp();
+            self.cached_stage_key = u64::MAX;
             self.band_probe_lag = ((4.0 * sr / 48_000.0).round() as usize).clamp(1, 32);
             self.base_itd_samples = (12.0 * sr / 48_000.0).clamp(2.0, 120.0);
             self.cached_elev_key = i32::MIN;
@@ -1792,7 +1793,13 @@ impl Spatial3dEngine {
     pub fn set_stage_params(&mut self, packed: u32) {
         let (active, pan, depth, width, bass, vocal) = unpack_stage_3d_params(packed);
         self.stage_active = active;
-        self.stage_auto = active && (packed & STAGE_FLAG_AUTO) != 0;
+        let auto = active && (packed & STAGE_FLAG_AUTO) != 0;
+        if self.stage_auto != auto {
+            // Automatic and manual positioning share the front filter bank.
+            self.cached_stage_key = u64::MAX;
+            self.stage_coeffs_tick = 0;
+        }
+        self.stage_auto = auto;
         self.stage_pan = pan;
         self.stage_depth = depth;
         self.stage_width = width;
@@ -1882,6 +1889,99 @@ impl Spatial3dEngine {
         self.motion_mode
     }
 
+    fn track_speaker_bed(&mut self, frame: &[f32]) {
+        // Windows 5.1 and 7.1 orders share FL, FR, FC, LFE and a surround pair.
+        let (fl, fr, fc, lfe) = (frame[0], frame[1], frame[2], frame[3]);
+        let (bl, br, sl, sr_s) = if frame.len() == 8 {
+            (frame[4], frame[5], frame[6], frame[7])
+        } else {
+            (0., 0., frame[4], frame[5])
+        };
+        let ema_a = self.ema_a_25ms;
+        let one_m_ema = 1. - ema_a;
+        let smooth_a = self.smooth_a_32ms;
+        let bass_l = fl * 0.35 + sl * 0.35 + bl * 0.35 + lfe * 0.5;
+        let bass_r = fr * 0.35 + sr_s * 0.35 + br * 0.35 + lfe * 0.5;
+        let vocal_l = fc * 0.707 + fl * 0.5;
+        let vocal_r = fc * 0.707 + fr * 0.5;
+        let inst_l = fl * 0.45 + sl * 0.85 + bl * 0.85;
+        let inst_r = fr * 0.45 + sr_s * 0.85 + br * 0.85;
+        let air_l = bl * 0.7 + sl * 0.5 + fl * 0.3;
+        let air_r = br * 0.7 + sr_s * 0.5 + fr * 0.3;
+
+        let rear_e = bl * bl + br * br + (sl * sl + sr_s * sr_s) * 0.35;
+        let front_e = fl * fl + fr * fr + fc * fc;
+        let raw_depth_surround =
+            ((rear_e - front_e) / (rear_e + front_e + 1e-6)).clamp(-0.85, 0.90);
+
+        let bands = [
+            (bass_l, bass_r),
+            (vocal_l, vocal_r),
+            (inst_l, inst_r),
+            (air_l, air_r),
+        ];
+        let mut mask = 0u8;
+        for (b, &(bl_s, br_s)) in bands.iter().enumerate() {
+            self.auto_l[b] =
+                self.auto_l[b] * ema_a + bl_s * bl_s * one_m_ema;
+            self.auto_r[b] =
+                self.auto_r[b] * ema_a + br_s * br_s * one_m_ema;
+            let tot = self.auto_l[b] + self.auto_r[b];
+            if tot > 3e-6 {
+                mask |= 1 << b;
+                let pan = ((self.auto_r[b] - self.auto_l[b])
+                    / (tot + 1e-7))
+                    .clamp(-1.0, 1.0);
+                let target_depth = if b <= 1 {
+                    raw_depth_surround * 0.45 - 0.25
+                } else {
+                    raw_depth_surround
+                };
+                let target_elev = match b {
+                    0 => -0.20,
+                    1 => 0.08,
+                    2 => 0.16,
+                    _ => 0.32,
+                };
+                self.auto_pan[b] += (pan - self.auto_pan[b]) * smooth_a;
+                self.auto_depth[b] += (target_depth.clamp(-0.90, 0.90)
+                    - self.auto_depth[b])
+                    * smooth_a;
+                self.auto_elev[b] +=
+                    (target_elev - self.auto_elev[b]) * smooth_a;
+            }
+        }
+        self.auto_active_mask = mask;
+    }
+
+    fn has_manual_bands(&self) -> bool {
+        self.stage_active && !self.stage_auto && (self.stage_bands.bass.is_some()
+            || self.stage_bands.vocal.is_some() || self.stage_bands.inst.is_some()
+            || self.stage_bands.air.is_some())
+    }
+
+    fn prepare_manual_bands(&mut self, sr: f32) {
+        let key = u64::from(pack_stage_3d_bands(self.stage_bands))
+            | (u64::from(pack_stage_3d_band_elevs(self.stage_band_elevs)) << 32);
+        if self.cached_stage_key != key {
+            (self.stage_coeffs_l, self.stage_coeffs_r) =
+                compute_manual_stage_coeffs(sr, self.stage_bands, self.stage_band_elevs);
+            self.cached_stage_key = key;
+        }
+    }
+
+    fn position_front_bands(&mut self, mut left: f32, mut right: f32) -> (f32, f32) {
+        for s in 0..5 {
+            if !self.stage_coeffs_l[s].is_identity() {
+                left = self.stage_eq_l[s].process(left, &self.stage_coeffs_l[s]);
+            }
+            if !self.stage_coeffs_r[s].is_identity() {
+                right = self.stage_eq_r[s].process(right, &self.stage_coeffs_r[s]);
+            }
+        }
+        (left, right)
+    }
+
     #[inline]
     fn process_speaker_bed(&mut self, frame:&mut [f32], rate:f32) {
         // Keep a real speaker bed for multichannel outputs. Headphone
@@ -1890,16 +1990,25 @@ impl Spatial3dEngine {
             else {get_sound_3d_mode_profile(self.mode)};
         let sr=self.ensure_sr_cache(rate);
         let (pan,depth,height)=self.advance_motion(sr);
+        let bands = self.has_manual_bands();
         let manual=self.stage_active && !self.stage_auto;
-        let pan=(pan+if manual {self.stage_pan}else{0.}).clamp(-0.95,0.95);
-        let depth=(depth+if manual{self.stage_depth}else{0.}).clamp(-1.,1.);
+        if self.stage_auto {
+            self.track_speaker_bed(frame);
+        }
+        let (left, right) = if bands {
+            self.position_front_bands(frame[0], frame[1])
+        } else {
+            (frame[0], frame[1])
+        };
+        let pan=(pan+if manual && !bands {self.stage_pan}else{0.}).clamp(-0.95,0.95);
+        let depth=(depth+if manual && !bands {self.stage_depth}else{0.}).clamp(-1.,1.);
         let wet=self.wet_mix;
         let width=if self.stage_only {stereo_width(1.22,self.intensity_percent)}
             else{stereo_width(profile.side_expansion,self.intensity_percent)};
         let (front_angle,side_angle,_,lift)=self.hrtf_profile.placement();
         let spread=width*(front_angle/30.).sqrt() * if self.stage_active {self.stage_width}else{1.};
-        let mid=(frame[0]+frame[1])*0.5;
-        let side=(frame[0]-frame[1])*0.5;
+        let mid=(left+right)*0.5;
+        let side=(left-right)*0.5;
         let field=self.field.side(mid+0.707*frame[2],sr,self.lp_a_1ms)*width.min(1.6);
         let field=field*(1.-0.7*pan.abs());
         let low_a=self.ema_a_25ms;
@@ -2189,7 +2298,7 @@ impl Spatial3dEngine {
                 let side_bin_l = (sl_l + sr_l) * 0.55 + side_drive * 0.45;
                 let side_bin_r = (sl_r + sr_r) * 0.55 - side_drive * 0.45;
                 out_l = (mid + lo_side + side_bin_l) * 0.98;
-                out_r = (mid + lo_side + side_bin_r) * 0.98;
+                out_r = (mid - lo_side + side_bin_r) * 0.98;
 
                 if self.stage_only {
                     self.ensure_elev_coeffs(auto_z, sr);
@@ -2199,30 +2308,8 @@ impl Spatial3dEngine {
                 (out_l, out_r)
             } else {
                 self.auto_active_mask = 0;
-                let elev_bits = pack_stage_3d_band_elevs(self.stage_band_elevs) as u64;
-                let bands_key = (pack_stage_3d_bands(self.stage_bands) as u64)
-                    ^ elev_bits.rotate_left(17)
-                    ^ (((self.stage_pan * 100.0).round() as i32 as u32 as u64) << 32)
-                    ^ (((self.stage_depth * 100.0).round() as i32 as u32 as u64) << 48);
-                if self.cached_stage_key != bands_key {
-                    self.cached_stage_key = bands_key;
-                    let (cl, cr) =
-                        compute_manual_stage_coeffs(sr, self.stage_bands, self.stage_band_elevs);
-                    self.stage_coeffs_l = cl;
-                    self.stage_coeffs_r = cr;
-                }
-
-                // Only move the positioned category band(s); NEVER shift unrelated bands / full mix L-R!
-                let mut out_l = left;
-                let mut out_r = right;
-                for s in 0..5 {
-                    if !self.stage_coeffs_l[s].is_identity() {
-                        out_l = self.stage_eq_l[s].process(out_l, &self.stage_coeffs_l[s]);
-                    }
-                    if !self.stage_coeffs_r[s].is_identity() {
-                        out_r = self.stage_eq_r[s].process(out_r, &self.stage_coeffs_r[s]);
-                    }
-                }
+                self.prepare_manual_bands(sr);
+                let (out_l, out_r) = self.position_front_bands(left, right);
                 if self.stage_only {
                     let stage_z = self.active_stage_global_elevation();
                     let base_z = self.elevation_pct.map_or(0.0, |v| v as f32 / 100.0);
@@ -3854,12 +3941,7 @@ fn process_7_1_to_stereo_block(
     let rear_lp_a = (-core::f32::consts::TAU * 8_500.0 / sr).exp();
     let d_bl = ((0.0072 * sr).round() as usize).clamp(8, REFL_CAP - 16);
     let d_br = ((0.0101 * sr).round() as usize).clamp(12, REFL_CAP - 16);
-    let has_manual_bands = spatial_engine.stage_active
-        && !spatial_engine.stage_auto
-        && (spatial_engine.stage_bands.bass.is_some()
-            || spatial_engine.stage_bands.vocal.is_some()
-            || spatial_engine.stage_bands.inst.is_some()
-            || spatial_engine.stage_bands.air.is_some());
+    let has_manual_bands = spatial_engine.has_manual_bands();
 
     let center_pan_target = if has_manual_bands {
         spatial_engine.stage_bands.vocal.map_or(0., |(x, _)| x)
@@ -3867,21 +3949,7 @@ fn process_7_1_to_stereo_block(
         0.
     };
     if has_manual_bands {
-        let elev_bits = pack_stage_3d_band_elevs(spatial_engine.stage_band_elevs) as u64;
-        let bands_key = (pack_stage_3d_bands(spatial_engine.stage_bands) as u64)
-            ^ elev_bits.rotate_left(17)
-            ^ (((spatial_engine.stage_pan * 100.0).round() as i32 as u32 as u64) << 32)
-            ^ (((spatial_engine.stage_depth * 100.0).round() as i32 as u32 as u64) << 48);
-        if spatial_engine.cached_stage_key != bands_key {
-            spatial_engine.cached_stage_key = bands_key;
-            let (cl, cr) = compute_manual_stage_coeffs(
-                sr,
-                spatial_engine.stage_bands,
-                spatial_engine.stage_band_elevs,
-            );
-            spatial_engine.stage_coeffs_l = cl;
-            spatial_engine.stage_coeffs_r = cr;
-        }
+        spatial_engine.prepare_manual_bands(sr);
     }
 
     for (in_chunk, out_frame) in in_samples
@@ -3909,9 +3977,6 @@ fn process_7_1_to_stereo_block(
         // Track discrete multichannel energy with instant attack & ~40ms release:
         // True 5.1/7.1 apps/games keep discrete separation with ZERO artificial bleed;
         // Stereo in an eight-channel container needs a separate mix from a real surround bed.
-        let field = spatial_engine.field.side(
-            0.5*(fl+fr)+0.707*fc, sr, spatial_engine.lp_a_1ms,
-        );
         let discrete_e = fc * fc + lfe * lfe + bl * bl + br * br + sl * sl + sr_s * sr_s;
         if discrete_e > 1e-8 {
             spatial_engine.discrete_surround_env =
@@ -3941,61 +4006,22 @@ fn process_7_1_to_stereo_block(
         spatial_engine.last_motion = [motion_pan, motion_depth, motion_elev];
         let eff_elev = (base_elev + motion_elev).clamp(-1.0, 1.0);
 
+        // Share the filtered fronts across both paths during the stereo/surround
+        // crossfade. Advance each filter exactly once and leave the ITU dry mix intact.
+        let (st_l, st_r) = if has_manual_bands && (sound_3d_active || spatial_engine.wet_mix > 0.0) {
+            spatial_engine.position_front_bands(fl, fr)
+        } else {
+            (fl, fr)
+        };
+        let field = spatial_engine.field.side(
+            0.5 * (st_l + st_r) + 0.707 * fc, sr, spatial_engine.lp_a_1ms,
+        );
         if is_discrete {
             if sound_3d_active && spatial_engine.stage_auto {
-                let bass_l = fl * 0.35 + sl * 0.35 + bl * 0.35 + lfe * 0.5;
-                let bass_r = fr * 0.35 + sr_s * 0.35 + br * 0.35 + lfe * 0.5;
-                let vocal_l = fc * 0.707 + fl * 0.5;
-                let vocal_r = fc * 0.707 + fr * 0.5;
-                let inst_l = fl * 0.45 + sl * 0.85 + bl * 0.85;
-                let inst_r = fr * 0.45 + sr_s * 0.85 + br * 0.85;
-                let air_l = bl * 0.7 + sl * 0.5 + fl * 0.3;
-                let air_r = br * 0.7 + sr_s * 0.5 + fr * 0.3;
-
-                let rear_e = bl * bl + br * br + (sl * sl + sr_s * sr_s) * 0.35;
-                let front_e = fl * fl + fr * fr + fc * fc;
-                let raw_depth_surround =
-                    ((rear_e - front_e) / (rear_e + front_e + 1e-6)).clamp(-0.85, 0.90);
-
-                let bands = [
-                    (bass_l, bass_r),
-                    (vocal_l, vocal_r),
-                    (inst_l, inst_r),
-                    (air_l, air_r),
-                ];
-                let mut mask = 0u8;
-                for (b, &(bl_s, br_s)) in bands.iter().enumerate() {
-                    spatial_engine.auto_l[b] =
-                        spatial_engine.auto_l[b] * ema_a + bl_s * bl_s * one_m_ema;
-                    spatial_engine.auto_r[b] =
-                        spatial_engine.auto_r[b] * ema_a + br_s * br_s * one_m_ema;
-                    let tot = spatial_engine.auto_l[b] + spatial_engine.auto_r[b];
-                    if tot > 3e-6 {
-                        mask |= 1 << b;
-                        let pan = ((spatial_engine.auto_r[b] - spatial_engine.auto_l[b])
-                            / (tot + 1e-7))
-                            .clamp(-1.0, 1.0);
-                        let target_depth = if b <= 1 {
-                            raw_depth_surround * 0.45 - 0.25
-                        } else {
-                            raw_depth_surround
-                        };
-                        let target_elev = match b {
-                            0 => -0.20,
-                            1 => 0.08,
-                            2 => 0.16,
-                            _ => 0.32,
-                        };
-                        spatial_engine.auto_pan[b] += (pan - spatial_engine.auto_pan[b]) * smooth_a;
-                        spatial_engine.auto_depth[b] += (target_depth.clamp(-0.90, 0.90)
-                            - spatial_engine.auto_depth[b])
-                            * smooth_a;
-                        spatial_engine.auto_elev[b] +=
-                            (target_elev - spatial_engine.auto_elev[b]) * smooth_a;
-                    }
-                }
-                spatial_engine.auto_active_mask = mask;
+                spatial_engine.track_speaker_bed(&frame8);
             }
+            frame8[binaural_hrir::CH_FL] = st_l;
+            frame8[binaural_hrir::CH_FR] = st_r;
             if sound_3d_active && spatial_engine.motion_mode != 0 {
                 // Smoothly tilt L/R & front/rear weighting around the 8ch room during Motion orbit
                 let pan_c = motion_pan.clamp(-0.90, 0.90);
@@ -4015,89 +4041,74 @@ fn process_7_1_to_stereo_block(
             let original = frame8;
             // Stereo 2.0 stream in 7.1 container (YouTube, Chrome, Spotify):
             // Decode into discrete FL, FR, FC, LFE, SL, SR, BL, BR stems + Black Box / Motion cues!
-            let mut st_l = fl;
-            let mut st_r = fr;
-            if spatial_engine.stage_active {
-                if spatial_engine.stage_auto && !is_discrete {
-                    let bass_l = spatial_engine
-                        .band_bass_lp_l
-                        .process(st_l, band_bass_coeffs);
-                    let bass_r = spatial_engine
-                        .band_bass_lp_r
-                        .process(st_r, band_bass_coeffs);
-                    let hi_l = st_l - bass_l;
-                    let hi_r = st_r - bass_r;
-                    let up6_l = spatial_engine
-                        .band_inst_lp_l
-                        .process(hi_l, band_inst_coeffs);
-                    let up6_r = spatial_engine
-                        .band_inst_lp_r
-                        .process(hi_r, band_inst_coeffs);
-                    let air_l = hi_l - up6_l;
-                    let air_r = hi_r - up6_r;
-                    let vocal_l = spatial_engine
-                        .band_vocal_lp_l
-                        .process(hi_l, band_vocal_coeffs);
-                    let vocal_r = spatial_engine
-                        .band_vocal_lp_r
-                        .process(hi_r, band_vocal_coeffs);
-                    let inst_l = up6_l - vocal_l;
-                    let inst_r = up6_r - vocal_r;
-                    let bands_in = [
-                        (bass_l, bass_r),
-                        (vocal_l, vocal_r),
-                        (inst_l, inst_r),
-                        (air_l, air_r),
-                    ];
-                    let mut mask = 0u8;
-                    for (b, &(bl_s, br_s)) in bands_in.iter().enumerate() {
-                        spatial_engine.auto_l[b] =
-                            spatial_engine.auto_l[b] * ema_a + (bl_s * bl_s) * one_m_ema;
-                        spatial_engine.auto_r[b] =
-                            spatial_engine.auto_r[b] * ema_a + (br_s * br_s) * one_m_ema;
-                        spatial_engine.auto_lr[b] =
-                            spatial_engine.auto_lr[b] * ema_a + (bl_s * br_s) * one_m_ema;
-                        let tot = spatial_engine.auto_l[b] + spatial_engine.auto_r[b];
-                        if tot > 3e-6 {
-                            mask |= 1 << b;
-                            let ild_pan = ((spatial_engine.auto_r[b] - spatial_engine.auto_l[b])
-                                / (tot + 1e-7))
-                                .clamp(-1.0, 1.0);
-                            let corr_denom =
-                                (spatial_engine.auto_l[b] * spatial_engine.auto_r[b]).sqrt() + 1e-7;
-                            let corr = (spatial_engine.auto_lr[b] / corr_denom).clamp(-1.0, 1.0);
-                            let raw_depth = if corr >= 0.80 {
-                                -0.75 * ((corr - 0.80) / 0.20)
-                            } else {
-                                0.90 * ((0.80 - corr) / 1.40).clamp(0.0, 1.0)
-                            };
-                            let target_elev = match b {
-                                0 => -0.20,
-                                1 => 0.06,
-                                2 => 0.14,
-                                _ => 0.28,
-                            };
-                            spatial_engine.auto_pan[b] +=
-                                (ild_pan - spatial_engine.auto_pan[b]) * smooth_a;
-                            spatial_engine.auto_depth[b] +=
-                                (raw_depth - spatial_engine.auto_depth[b]) * smooth_a;
-                            spatial_engine.auto_elev[b] +=
-                                (target_elev - spatial_engine.auto_elev[b]) * smooth_a;
-                        }
-                    }
-                    spatial_engine.auto_active_mask = mask;
-                } else if has_manual_bands {
-                    for s in 0..5 {
-                        if !spatial_engine.stage_coeffs_l[s].is_identity() {
-                            st_l = spatial_engine.stage_eq_l[s]
-                                .process(st_l, &spatial_engine.stage_coeffs_l[s]);
-                        }
-                        if !spatial_engine.stage_coeffs_r[s].is_identity() {
-                            st_r = spatial_engine.stage_eq_r[s]
-                                .process(st_r, &spatial_engine.stage_coeffs_r[s]);
-                        }
+            if spatial_engine.stage_active && spatial_engine.stage_auto && !is_discrete {
+                let bass_l = spatial_engine
+                    .band_bass_lp_l
+                    .process(st_l, band_bass_coeffs);
+                let bass_r = spatial_engine
+                    .band_bass_lp_r
+                    .process(st_r, band_bass_coeffs);
+                let hi_l = st_l - bass_l;
+                let hi_r = st_r - bass_r;
+                let up6_l = spatial_engine
+                    .band_inst_lp_l
+                    .process(hi_l, band_inst_coeffs);
+                let up6_r = spatial_engine
+                    .band_inst_lp_r
+                    .process(hi_r, band_inst_coeffs);
+                let air_l = hi_l - up6_l;
+                let air_r = hi_r - up6_r;
+                let vocal_l = spatial_engine
+                    .band_vocal_lp_l
+                    .process(hi_l, band_vocal_coeffs);
+                let vocal_r = spatial_engine
+                    .band_vocal_lp_r
+                    .process(hi_r, band_vocal_coeffs);
+                let inst_l = up6_l - vocal_l;
+                let inst_r = up6_r - vocal_r;
+                let bands_in = [
+                    (bass_l, bass_r),
+                    (vocal_l, vocal_r),
+                    (inst_l, inst_r),
+                    (air_l, air_r),
+                ];
+                let mut mask = 0u8;
+                for (b, &(bl_s, br_s)) in bands_in.iter().enumerate() {
+                    spatial_engine.auto_l[b] =
+                        spatial_engine.auto_l[b] * ema_a + (bl_s * bl_s) * one_m_ema;
+                    spatial_engine.auto_r[b] =
+                        spatial_engine.auto_r[b] * ema_a + (br_s * br_s) * one_m_ema;
+                    spatial_engine.auto_lr[b] =
+                        spatial_engine.auto_lr[b] * ema_a + (bl_s * br_s) * one_m_ema;
+                    let tot = spatial_engine.auto_l[b] + spatial_engine.auto_r[b];
+                    if tot > 3e-6 {
+                        mask |= 1 << b;
+                        let ild_pan = ((spatial_engine.auto_r[b] - spatial_engine.auto_l[b])
+                            / (tot + 1e-7))
+                            .clamp(-1.0, 1.0);
+                        let corr_denom =
+                            (spatial_engine.auto_l[b] * spatial_engine.auto_r[b]).sqrt() + 1e-7;
+                        let corr = (spatial_engine.auto_lr[b] / corr_denom).clamp(-1.0, 1.0);
+                        let raw_depth = if corr >= 0.80 {
+                            -0.75 * ((corr - 0.80) / 0.20)
+                        } else {
+                            0.90 * ((0.80 - corr) / 1.40).clamp(0.0, 1.0)
+                        };
+                        let target_elev = match b {
+                            0 => -0.20,
+                            1 => 0.06,
+                            2 => 0.14,
+                            _ => 0.28,
+                        };
+                        spatial_engine.auto_pan[b] +=
+                            (ild_pan - spatial_engine.auto_pan[b]) * smooth_a;
+                        spatial_engine.auto_depth[b] +=
+                            (raw_depth - spatial_engine.auto_depth[b]) * smooth_a;
+                        spatial_engine.auto_elev[b] +=
+                            (target_elev - spatial_engine.auto_elev[b]) * smooth_a;
                     }
                 }
+                spatial_engine.auto_active_mask = mask;
             }
 
             let mid = (st_l + st_r) * 0.5;
@@ -4264,7 +4275,8 @@ fn process_7_1_to_stereo_block(
             }
             // Give mono dialogue spatial cues even with the room and motion off.
             // Genuine surround already contains direction, keep its image anchored.
-            let field = field * (1.-0.40*discrete_mix) * (1.-0.7*motion_pan.abs())
+            let pan = motion_pan.abs().max(spatial_engine.center_pan.abs());
+            let field = field * (1.-0.40*discrete_mix) * (1.-0.7*pan)
                 * spatial_engine.upmix_width.min(1.6);
             bin_l += field;
             bin_r -= field;
@@ -4349,6 +4361,10 @@ fn process_smoothed_block(
         return report;
     }
 
+    if matches!(channel_count, 6 | 8) && spatial_engine.has_manual_bands() {
+        spatial_engine.ensure_sr_cache(sample_rate);
+        spatial_engine.prepare_manual_bands(sample_rate);
+    }
     // 1. Equalizer and 3D Stages
     for frame in samples.chunks_mut(channel_count) {
         apply_eq_frame(frame, eq_active, coeffs, states);
@@ -6098,6 +6114,114 @@ mod tests {
     }
 
     #[test]
+    fn stage_auto_keeps_low_frequency_side_out_of_the_center() {
+        let engine = volume_boss_dsp_create();
+        let mut samples = Vec::new();
+        for i in 0..8192 {
+            let tone = 0.1 * (core::f32::consts::TAU * 25. * i as f32 / 48_000.).sin();
+            samples.extend([tone, -tone]);
+        }
+        unsafe {
+            volume_boss_dsp_set_eq(engine, pack_eq_state_3d(false, true, &[0.; 6]));
+            volume_boss_dsp_set_3d_params(engine, pack_sound_3d_params_ex(0, 0, 0, ROOM_OFF));
+            volume_boss_dsp_set_stage_params(engine, pack_stage_3d_params_ex(true, true, 0., 0., 1., 1., 1.));
+            volume_boss_dsp_process_f32(engine, samples.as_mut_ptr(), samples.len(), 2);
+            volume_boss_dsp_destroy(engine);
+        }
+        let mut mid = 0.;
+        let mut side = 0.;
+        for frame in samples[8192..].chunks_exact(2) {
+            mid += (frame[0] + frame[1]).powi(2);
+            side += (frame[0] - frame[1]).powi(2);
+        }
+        assert!(side > 8. * mid, "low side energy {side}, center energy {mid}");
+    }
+
+    #[test]
+    fn stage_auto_detects_rear_right_on_speaker_beds() {
+        for channels in [6, 8] {
+            let engine = volume_boss_dsp_create();
+            let mut samples = vec![0.; 8192 * channels];
+            for (i, frame) in samples.chunks_exact_mut(channels).enumerate() {
+                frame[5] = 0.1 * (core::f32::consts::TAU * 800. * i as f32 / 48_000.).sin();
+            }
+            let bands = unsafe {
+                volume_boss_dsp_set_eq(engine, pack_eq_state_3d(false, true, &[0.; 6]));
+                volume_boss_dsp_set_stage_params(engine, pack_stage_3d_params_ex(true, true, 0., 0., 1., 1., 1.));
+                volume_boss_dsp_process_f32(engine, samples.as_mut_ptr(), samples.len(), channels as u32);
+                let bands = (*(*engine).spatial_engine.get()).live_auto_bands();
+                volume_boss_dsp_destroy(engine);
+                bands
+            };
+            assert!(bands.inst.is_some_and(|(x, y)| x > 0.5 && y > 0.5), "{channels}ch {bands:?}");
+        }
+    }
+
+    #[test]
+    fn stage_manual_bands_move_separately_on_speaker_beds() {
+        for channels in [6, 8] {
+            for (hz, want_left) in [(800., true), (2800., false)] {
+                let engine = volume_boss_dsp_create();
+                let mut samples = vec![0.; 8192 * channels];
+                for (i, frame) in samples.chunks_exact_mut(channels).enumerate() {
+                    let tone = 0.1 * (core::f32::consts::TAU * hz * i as f32 / 48_000.).sin();
+                    frame[..2].fill(tone);
+                    frame[3] = 0.0625;
+                }
+                unsafe {
+                    volume_boss_dsp_set_eq(engine, pack_eq_state_3d(false, true, &[0.; 6]));
+                    volume_boss_dsp_set_stage_params(engine, pack_stage_3d_params(true, 0., 0., 1., 1., 1.));
+                    volume_boss_dsp_set_stage_bands(engine, pack_stage_3d_bands(StageBandCoords {
+                        vocal: Some((-1., 0.)), inst: Some((1., 0.)), ..Default::default()
+                    }));
+                    volume_boss_dsp_process_f32(engine, samples.as_mut_ptr(), samples.len(), channels as u32);
+                    volume_boss_dsp_destroy(engine);
+                }
+                let (mut left, mut right) = (0., 0.);
+                for frame in samples[4096 * channels..].chunks_exact(channels) {
+                    left += frame[0] * frame[0];
+                    right += frame[1] * frame[1];
+                    assert_eq!(frame[3], 0.0625);
+                }
+                let (near, far) = if want_left { (left, right) } else { (right, left) };
+                assert!(near > 2. * far, "{channels}ch {hz} Hz: left {left}, right {right}");
+            }
+        }
+    }
+
+    #[test]
+    fn stage_manual_bands_steer_discrete_fronts_in_headphones() {
+        let mut samples = vec![0.; 8192 * 8];
+        for (i, frame) in samples.chunks_exact_mut(8).enumerate() {
+            let tone = 0.1 * (core::f32::consts::TAU * 800. * i as f32 / 48_000.).sin();
+            frame[..2].fill(tone);
+            frame[binaural_hrir::CH_LFE] = 0.001; // Keep real 7.1 detection active.
+        }
+        let render = |pan| {
+            let mut out = vec![0.; 8192 * 2];
+            let engine = volume_boss_dsp_create();
+            unsafe {
+                volume_boss_dsp_set_eq(engine, pack_eq_state_3d(false, true, &[0.; 6]));
+                volume_boss_dsp_set_stage_params(engine, pack_stage_3d_params(true, 0., 0., 1., 1., 1.));
+                volume_boss_dsp_set_stage_bands(engine, pack_stage_3d_bands(StageBandCoords {
+                    vocal: Some((pan, 0.)), ..Default::default()
+                }));
+                let report = volume_boss_dsp_process_7_1_to_stereo_f32(
+                    engine, samples.as_ptr(), samples.len(), out.as_mut_ptr(), out.len(),
+                );
+                volume_boss_dsp_destroy(engine);
+                assert_eq!(report.status, DSP_STATUS_OK);
+            }
+            out[8192..].chunks_exact(2).fold((0., 0.), |(l, r), frame| {
+                (l + frame[0].powi(2), r + frame[1].powi(2))
+            })
+        };
+        let (ll, lr) = render(-1.);
+        let (rl, rr) = render(1.);
+        assert!(ll > rl * 1.10 && rr > lr * 1.10, "{ll} {lr} vs {rl} {rr}");
+    }
+
+    #[test]
     fn stage_auto_tracks_sound_direction_without_echo() {
         let engine = volume_boss_dsp_create();
         let packed_eq = pack_eq_state_3d(false, true, &[0.0; EQ_BAND_COUNT]);
@@ -6122,7 +6246,8 @@ mod tests {
         unsafe {
             volume_boss_dsp_process_f32(engine, block.as_mut_ptr(), block.len(), 2);
         }
-        let detected = live_stage_auto_bands();
+        // A parallel test can publish a different scene to the process-wide UI.
+        let detected = unsafe { (*(*engine).spatial_engine.get()).live_auto_bands() };
         assert!(
             detected.vocal.is_some_and(|(x, _)| x > 0.35),
             "Auto should track right-panned vocal: {:?}",

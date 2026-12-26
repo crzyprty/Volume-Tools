@@ -11,15 +11,21 @@ fn stopped_session_cannot_publish_late_status() {
 }
 #[test]
 fn saved_provider_labels_round_trip() {
-    assert_eq!(TranslationProvider::SERVICES.len(), 11);
+    assert_eq!(TranslationProvider::SERVICES.len(), 21);
     let mut labels = std::collections::HashSet::new();
     assert_eq!(
         TranslationProvider::SERVICES
             .iter()
             .filter(|provider| provider.requires_api_key())
             .count(),
-        9
+        19
     );
+    let mut keys = std::collections::HashSet::new();
+    for endpoint in CHAT_ENDPOINTS {
+        assert!(keys.insert(endpoint.key_value));
+        assert!(keys.insert(endpoint.model_value));
+        assert!(!endpoint.default_model.is_empty());
+    }
     for provider in TranslationProvider::SERVICES {
         assert!(labels.insert(provider.label()));
         assert_eq!(
@@ -97,6 +103,11 @@ fn local_provider_translates_english_dialogue_to_turkish() {
 
 #[test]
 fn model_picker_filters_groq_and_mistral_models_that_do_not_support_chat() {
+    let together = br#"[{"id":"chat-a","type":"chat"},{"id":"pic","type":"image"}]"#;
+    assert_eq!(
+        parse_chat_model_ids(&together[..], TranslationProvider::TogetherAi).unwrap(),
+        ["chat-a"]
+    );
     let groq =
         br#"{"data":[{"id":"whisper-large-v3"},{"id":"llama-3.3-70b-versatile","active":true},
             {"id":"inactive-model","active":false}]}"#;
@@ -310,6 +321,9 @@ fn translator_provider_responses_and_endpoint_policy_are_parsed_safely() {
 
     let custom = r#"{"choices":[{"message":{"content":"Hola"}}]}"#;
     assert_eq!(parse_custom_text(custom).as_deref(), Some("Hola"));
+    let reasoned = custom.replace("Hola", "<think>reasoning</think> Hola");
+    assert_eq!(parse_custom_text(&reasoned).as_deref(), Some("Hola"));
+    assert_eq!(parse_custom_text(&custom.replace("Hola", "<think>unfinished")), None);
 
     let deepl = r#"{"translations":[{"text":" Merhaba "}]}"#;
     assert_eq!(
@@ -649,7 +663,11 @@ fn exercise_quick_translations() {
     let mut settings = TranslationSettings { provider: TranslationProvider::Local, ..Default::default() };
     for id in models::Mt::PICKS {
         settings.local.mt = id;
-        let dst = if id == models::Mt::Plamo { "de" } else { "tr" };
+        let dst = match id {
+            models::Mt::Plamo | models::Mt::Tower => "de",
+            models::Mt::Tri => "zh",
+            _ => "tr",
+        };
         let expected = match dst {
             "zh" => "站",
             "ar" => "محط",
@@ -710,19 +728,59 @@ pub(super) fn provider_fixture() -> Option<&'static ureq::Agent> {
                     r#"[{"translations":[{"text":"Merhaba"}]}]"#),
                 DeepL => ("api.deepl.com", Some(("Authorization","DeepL-Auth-Key fixture")),
                     r#"{"translations":[{"text":"Merhaba"}]}"#),
-                HuggingFace | OpenRouter | OpenAi | Mistral | Groq | DeepSeek | Custom => {
+                _ => {
                     let host = match provider {
                         HuggingFace => {
                             assert_eq!(url.path(), "/v1/chat/completions");
                             "router.huggingface.co"
                         }
                         OpenRouter => "openrouter.ai", OpenAi => "api.openai.com", Mistral => "api.mistral.ai", Groq => "api.groq.com",
-                        DeepSeek => "api.deepseek.com", Custom => "example.invalid", _=>unreachable!(),
+                        DeepSeek => "api.deepseek.com", Custom => "example.invalid",
+                        Cerebras => {
+                            assert_eq!(url.path(), "/v1/chat/completions");
+                            "api.cerebras.ai"
+                        },
+                        SambaNova => {
+                            assert_eq!(url.path(), "/v1/chat/completions");
+                            "api.sambanova.ai"
+                        },
+                        TogetherAi => {
+                            assert_eq!(url.path(), "/v1/chat/completions");
+                            "api.together.ai"
+                        },
+                        FireworksAi => {
+                            assert_eq!(url.path(), "/inference/v1/chat/completions");
+                            "api.fireworks.ai"
+                        },
+                        Nvidia => {
+                            assert_eq!(url.path(), "/v1/chat/completions");
+                            "integrate.api.nvidia.com"
+                        },
+                        DeepInfra => {
+                            assert_eq!(url.path(), "/v1/openai/chat/completions");
+                            "api.deepinfra.com"
+                        },
+                        Zai => {
+                            assert_eq!(url.path(), "/api/paas/v4/chat/completions");
+                            "api.z.ai"
+                        },
+                        Cohere => {
+                            assert_eq!(url.path(), "/compatibility/v1/chat/completions");
+                            "api.cohere.ai"
+                        },
+                        MiniMax => {
+                            assert_eq!(url.path(), "/v1/chat/completions");
+                            "api.minimax.io"
+                        },
+                        Scaleway => {
+                            assert_eq!(url.path(), "/v1/chat/completions");
+                            "api.scaleway.ai"
+                        },
+                        _ => panic!("Unexpected network request"),
                     };
                     assert!(url.path().ends_with("/chat/completions"));
                     (host,Some(("Authorization","Bearer fixture")),r#"{"choices":[{"message":{"content":"Merhaba"}}]}"#)
                 }
-                _ => panic!("Unexpected network request"),
             };
             assert_eq!(url.host_str(),Some(host));
             assert_eq!(url.scheme(),"https");

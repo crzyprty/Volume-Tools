@@ -19,7 +19,9 @@ for (const file of ['faq', 'privacy']) {
         'without processing system audio', 'main 3D Sound switch', 'gear in the upper-right',
         'Amp controls restoration and Clean output controls peak safety', '316.23× (about +50 dB)', 'linked lookahead protection',
         'reduce the slider', 'Piper voices also download a verified 62 MB',
-        'BOOST INACTIVE', 'Provider has eleven options', '10 choices each for Speech, Translate and Voice',
+        'BOOST INACTIVE', 'Provider has 21 options', '20 choices each for Speech, Translate and Voice',
+        '10 fixed profiles', '19 Piper voices', 'Fahrettin', 'Fettah', 'mBART-50', 'Riva Translate',
+        'SambaNova', 'Scaleway', 'NVIDIA NIM',
         'Duck lowers the original audio', '0.75× to 2.00×', 'Smart Match', 'NLLB-200', 'Python 3.12', 'Paola (Italian)', 'Pokka Mini', 'Hy-MT3 7B', 'OpenRouter', 'Inference Providers permission', 'Local is the default',
         'PolyForm Shield 1.0.0', 'Earlier MIT grants remain valid', 'SysVAD driver uses MS-PL',
         'Shared WASAPI is tried first', 'fallback if supported', 'Code 52', 'low device volume', '24-bit PCM at 48 kHz', '32-bit float'

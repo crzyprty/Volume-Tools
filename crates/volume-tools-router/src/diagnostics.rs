@@ -366,10 +366,19 @@ fn actual_route_keeps_heights_separate_and_can_bypass() {
         let out = trial
             .routed_block(&pcm, 2, channels, mask, settings)
             .unwrap();
+        // At 50% the height split must fade out over 7.5 ms (360 frames).
+        // The right input is constant, so the first raised sample cannot drop
+        // to zero at the packet boundary. The final 2 ms must be dry.
+        assert!(out[bed + 1].abs() > 1e-5);
+        assert!(out[240 * channels + bed + 1].abs() > 1e-5);
         assert!(
             out.chunks_exact(channels)
+                .skip(384)
                 .all(|f| f[bed..].iter().all(|x| *x == 0.))
         );
+        assert!(crate::measure_peak(out, channels).output > 0.);
+        let out = trial.routed_block(&pcm, 2, channels, mask, settings).unwrap();
+        assert!(out.chunks_exact(channels).all(|f| f[bed..].iter().all(|x| *x == 0.)));
         assert!(crate::measure_peak(out, channels).output > 0.);
     }
 }

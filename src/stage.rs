@@ -388,77 +388,58 @@ impl Stage {
             .map_or(1, |idx| idx + 1);
     }
 
-    pub fn load() -> Self {
-        let mut stage = Self::default();
-        #[cfg(windows)]
-        {
-            let user = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
-            if let Ok((key, _)) = user.create_subkey(r"Software\Volume Tools") {
-                if key.get_value::<u32, _>("StageSlotsResetV1").unwrap_or(0) == 0 {
-                    for i in 0..STAGE_SLOT_COUNT {
-                        let _ = key.delete_value(format!("StageSlot{}", i + 1));
-                    }
-                    let _ = key.delete_value("InstrumentStage");
-                    let _ = key.set_value("ActiveStageSlot", &0u32);
-                    let _ = key.set_value("StageSlotsResetV1", &1u32);
-                }
-                if let Ok(active) = key.get_value::<u32, _>("ActiveStageSlot") {
-                    stage.active_slot = (active as usize).min(STAGE_SLOT_COUNT - 1);
-                }
-                for i in 0..STAGE_SLOT_COUNT {
-                    let name = format!("StageSlot{}", i + 1);
-                    if let Ok(raw) = key.get_value::<String, _>(&name)
-                        && let Ok(mut layout) = serde_json::from_str::<Layout>(&raw)
-                    {
-                        layout.tracks.truncate(LIMIT);
-                        for track in &mut layout.tracks {
-                            if track.name.eq_ignore_ascii_case("Lead Vocal")
-                                || track.name.eq_ignore_ascii_case("Backing Vocal")
-                            {
-                                track.name = "Vocal".to_string();
-                            }
-                            track.enabled = true;
-                            track.solo = false;
-                        }
-                        stage.slots[i] = Some(layout);
-                    }
-                }
-                if stage.slots[0].is_none()
-                    && let Ok(raw) = key.get_value::<String, _>("InstrumentStage")
-                    && let Ok(mut layout) = serde_json::from_str::<Layout>(&raw)
+    fn restore(active_slot: usize, read: impl Fn(&str) -> Option<String>) -> Self {
+        let read_layout = |key: &str| -> Option<Layout> {
+            let mut layout: Layout = serde_json::from_str(&read(key)?).ok()?;
+            layout.tracks.truncate(LIMIT);
+            for track in &mut layout.tracks {
+                if track.name.eq_ignore_ascii_case("Lead Vocal")
+                    || track.name.eq_ignore_ascii_case("Backing Vocal")
                 {
-                    layout.tracks.truncate(LIMIT);
-                    for track in &mut layout.tracks {
-                        if track.name.eq_ignore_ascii_case("Lead Vocal")
-                            || track.name.eq_ignore_ascii_case("Backing Vocal")
-                        {
-                            track.name = "Vocal".to_string();
-                        }
-                        track.enabled = true;
-                        track.solo = false;
-                    }
-                    stage.slots[0] = Some(layout);
+                    track.name = "Vocal".into();
                 }
+                track.x = track.x.clamp(-1., 1.);
+                track.y = track.y.clamp(-1., 1.);
+                track.z = track.z.clamp(-1., 1.);
             }
-            if let Some(active_layout) = &stage.slots[stage.active_slot] {
-                stage.layout = active_layout.clone();
-            } else if let Some(first) = &stage.slots[0] {
-                stage.layout = first.clone();
+            Some(layout)
+        };
+        let mut stage = Self::default();
+        stage.slots = std::array::from_fn(|i| read_layout(&format!("StageSlot{}", i + 1)));
+        stage.active_slot = if active_slot < STAGE_SLOT_COUNT { active_slot } else { 0 };
+        if stage.slots[stage.active_slot].is_none() {
+            if let Some(index) = stage.slots.iter().position(Option::is_some) {
+                stage.active_slot = index;
+            } else {
+                // Older versions stored one layout; later versions mirror the active slot here.
+                stage.slots[stage.active_slot] = read_layout("InstrumentStage");
             }
-            stage.sync_channel_from_tracks();
         }
+        stage.layout = stage.slots[stage.active_slot].clone().unwrap_or_default();
+        stage.sync_channel_from_tracks();
         stage
+    }
+
+    pub fn load() -> Self {
+        #[cfg(all(windows, not(test)))]
+        if let Ok(key) = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Volume Tools")
+        {
+            let active_slot = key.get_value::<u32, _>("ActiveStageSlot").unwrap_or_default();
+            return Self::restore(active_slot as usize, |name| key.get_value(name).ok());
+        }
+        Self::default()
     }
 
     fn save(&mut self) {
         self.slots[self.active_slot] = Some(self.layout.clone());
-        #[cfg(windows)]
+        #[cfg(all(windows, not(test)))]
         if let Err(e) = (|| -> std::io::Result<()> {
             let user = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
             let (key, _) = user.create_subkey(r"Software\Volume Tools")?;
-            key.set_value("ActiveStageSlot", &(self.active_slot as u32))?;
             let raw = serde_json::to_string(&self.layout)?;
             key.set_value(format!("StageSlot{}", self.active_slot + 1), &raw)?;
+            key.set_value("ActiveStageSlot", &(self.active_slot as u32))?;
             key.set_value("InstrumentStage", &raw)?;
             Ok(())
         })() {
@@ -513,6 +494,22 @@ impl Stage {
 
     pub fn is_active(&self) -> bool {
         self.layout.enabled && (self.layout.auto_mode || self.layout.tracks.iter().any(|t| t.enabled))
+    }
+
+    pub fn monitor_bands(&self, live_route: bool) -> Option<(volume_boss_dsp::StageBandCoords, volume_boss_dsp::StageBandElevs)> {
+        if !self.is_active() {
+            return None;
+        }
+        if self.layout.auto_mode {
+            return live_route.then(|| (
+                volume_boss_dsp::live_stage_auto_bands(),
+                volume_boss_dsp::live_stage_auto_elevs(),
+            ));
+        }
+        Some((
+            volume_boss_dsp::unpack_stage_3d_bands(self.packed_stage_bands(true)),
+            volume_boss_dsp::unpack_stage_3d_band_elevs(self.packed_stage_band_elevs(true)),
+        ))
     }
 
     pub fn packed_stage_params(&self, master_3d: bool) -> u32 {
@@ -880,7 +877,7 @@ impl Stage {
         }
     }
 
-    fn map(&mut self, ui: &mut egui::Ui, master: bool) -> bool {
+    fn map(&mut self, ui: &mut egui::Ui, master: bool, live_route: bool) -> bool {
         let size = ui.available_size();
         if size.x <= 12.0 || size.y <= 12.0 {
             return false;
@@ -997,10 +994,8 @@ impl Stage {
             }
         }
 
-        if is_interactive && self.layout.enabled && self.layout.auto_mode {
+        if is_interactive && self.layout.auto_mode && let Some((live, live_z)) = self.monitor_bands(live_route) {
             crate::request_repaint_after_if_visible(ui.ctx(), Duration::from_millis(33));
-            let live = volume_boss_dsp::live_stage_auto_bands();
-            let live_z = volume_boss_dsp::live_stage_auto_elevs();
             let auto_bands = [
                 (
                     "Bass",
@@ -1086,11 +1081,11 @@ impl Stage {
     }
 
     /// Renders the interactive 3D Stage Black Box (slot selector, Z elevation, and 2D spatial map).
-    pub fn editor(&mut self, ui: &mut egui::Ui, master: bool) {
+    pub fn editor(&mut self, ui: &mut egui::Ui, master: bool, live_route: bool) {
         if !master {
             ui.disable();
         }
-        if self.controls(ui, master) {
+        if self.controls(ui, master, live_route) {
             self.save();
         }
     }
@@ -1172,7 +1167,7 @@ impl Stage {
         hrtf_changed
     }
 
-    fn controls(&mut self, ui: &mut egui::Ui, master: bool) -> bool {
+    fn controls(&mut self, ui: &mut egui::Ui, master: bool, live_route: bool) -> bool {
         let mut dirty = false;
         ui.spacing_mut().item_spacing = Vec2::new(3., 1.);
         ui.spacing_mut().button_padding = Vec2::new(3., 0.);
@@ -1182,7 +1177,7 @@ impl Stage {
                 ui.colored_label(GOLD, "!").on_hover_text(&self.message);
             });
         }
-        dirty |= self.map(ui, master);
+        dirty |= self.map(ui, master, live_route);
         if !self.layout.enabled {
             self.playback = None;
         }
@@ -1285,6 +1280,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn restore_keeps_the_slot_identity_and_saved_track_settings() {
+        let old = r#"{"enabled":true,"tracks":[{"path":"","name":"Lead Vocal","x":0.6,"y":-0.2,"enabled":false,"solo":true}]}"#;
+        for (selected, key, expected) in [
+            (0, "InstrumentStage", 0),
+            (6, "StageSlot7", 6),
+            (4, "StageSlot7", 6),
+        ] {
+            let stage = Stage::restore(selected, |name| (name == key).then(|| old.to_owned()));
+            assert_eq!(stage.active_slot, expected);
+            let track = &stage.layout.tracks[0];
+            assert_eq!(track.name, "Vocal");
+            assert_eq!((track.x, track.y, track.z), (0.6, -0.2, 0.0));
+            assert!(!track.enabled);
+            assert!(track.solo);
+        }
+    }
+
+    #[test]
+    fn manual_monitor_follows_map_edits_and_auto_monitor_requires_a_live_route() {
+        let mut stage = Stage::default();
+        stage.layout.enabled = true;
+        stage.add_point_at("Kick", -1., 1.);
+        let (positions, elevations) = stage.monitor_bands(false).unwrap();
+        assert_eq!(positions.bass, Some((-1., 1.)));
+        assert_eq!(positions.vocal, None);
+        assert!(elevations.bass.unwrap() < 0.);
+        stage.layout.tracks[0].x = 1.;
+        assert_eq!(stage.monitor_bands(true).unwrap().0.bass, Some((1., 1.)));
+        stage.layout.auto_mode = true;
+        assert!(stage.monitor_bands(false).is_none());
+        stage.layout.enabled = false;
+        assert!(stage.monitor_bands(true).is_none());
+    }
+
+    #[test]
     fn turning_off_presets_preserves_manual_stage() {
         let mut stage=Stage::default();
         stage.layout.enabled=true;
@@ -1334,7 +1364,7 @@ mod tests {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.set_width(128.0);
                 ui.set_height(72.0);
-                stage.controls(ui, true);
+                stage.controls(ui, true, false);
             });
         });
 
@@ -1366,7 +1396,7 @@ mod tests {
                         ui.set_width(128.);
                         ui.set_height(72.);
                         center.set(ui.available_rect_before_wrap().center());
-                        stage.controls(ui, true);
+                        stage.controls(ui, true, false);
                     });
                 },
             )

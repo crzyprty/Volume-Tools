@@ -519,7 +519,7 @@ fn render_speech_models(
         let title = catalog.iter().find(|row| row.0 == *value).unwrap();
         let mut tooltip = format!("{}\n{}", title.1, title.2);
         if !picks.contains(value) {
-            tooltip.push_str("\nSaved in a previous version. Choose a new model to replace it.");
+            tooltip.push_str("\nSaved selection outside the current language list.");
         }
         if label == "Speech" {
             let active = models::active();
@@ -535,7 +535,14 @@ fn render_speech_models(
             .truncate()
             .show_ui(ui, |ui| {
                 ui.set_width(248.);
-                for key in picks {
+                let mut rows = picks.map(|key| (key, issue(key)));
+                rows.sort_by_key(|(_, reason)| reason.is_some());
+                let compatible = rows.iter().take_while(|(_, reason)| reason.is_none()).count();
+                if compatible < N {
+                    ui.label(RichText::new(format!("{compatible} of {N} compatible with selected languages"))
+                        .size(10.5).color(MUTED));
+                }
+                for (key, reason) in rows {
                     let &(_, name, details) = catalog.iter().find(|row| row.0 == key).unwrap();
                     let mut text = egui::text::LayoutJob::default();
                     text.append(
@@ -560,7 +567,6 @@ fn render_speech_models(
                             ..Default::default()
                         },
                     );
-                    let reason = issue(key);
                     let row = ui.add_enabled(reason.is_none(), egui::Button::selectable(key == *value, text));
                     if let Some(reason) = reason {
                         row.on_disabled_hover_text(reason);
@@ -584,7 +590,7 @@ fn render_speech_models(
         cols[0].label(RichText::new("Provider").size(11.5).color(MUTED));
         provider(&mut cols[0]);
         pick(&mut cols[1], "Speech", &mut choices.asr, Asr::MENU, Asr::picks_for(source),
-            |_| None);
+            |asr| models::Choices { asr, ..before }.validate_speech(source).err());
     });
     if choices.asr != before.asr {
         smart.apply(choices, source, target);
@@ -4643,9 +4649,10 @@ impl VolumeToolsApp {
                             egui::StrokeKind::Inside,
                         );
                         let map_rect = stage_rect.shrink2(Vec2::new(8.0, 4.0));
+                        let live_route = self.spatial_route_active();
                         #[cfg(windows)]
-                        if self.sound_3d_enabled && self.routing_enabled && volume_tools_router::route_running() {
-                            let signal = self.direct_drive_telemetry.filter(|t| t.sound_3d_active && t.render_channels>1);
+                        if live_route {
+                            let signal = self.direct_drive_telemetry.filter(|t| t.render_channels > 1);
                             stage::draw_direction(ui, map_rect, signal.map(|t| t.meter), self.sound_3d_motion);
                         }
                         let mut stage_ui = ui.new_child(
@@ -4655,7 +4662,7 @@ impl VolumeToolsApp {
                                 .layout(egui::Layout::top_down(egui::Align::Min)),
                         );
                         stage_ui.set_clip_rect(ui.clip_rect().intersect(stage_rect));
-                        self.stage.editor(&mut stage_ui, self.sound_3d_enabled);
+                        self.stage.editor(&mut stage_ui, self.sound_3d_enabled, live_route);
 
                         // Match the Save action in the dubbing preview without moving the map.
                         let mut conf = ui.new_child(
@@ -4923,6 +4930,16 @@ impl VolumeToolsApp {
         save_sound_3d_mode(mode);
         self.apply_custom_3d_profile();
         self.activate_3d_selection(true);
+    }
+
+    fn spatial_route_active(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.sound_3d_enabled && self.routing_enabled && volume_tools_router::route_running()
+                && self.direct_drive_telemetry.is_some_and(|t| t.sound_3d_active)
+        }
+        #[cfg(not(windows))]
+        { false }
     }
 
     fn show_sound_3d_studio(&mut self, ui: &mut egui::Ui, card_width: f32) {
@@ -5303,11 +5320,9 @@ impl VolumeToolsApp {
                     metric(&mut cols[3], "RT60 Est", if room { format!("{rt60_est:.2}s") } else { "—".into() });
                 });
 
-                if self.stage.is_active() {
+                let live_route = self.spatial_route_active();
+                if let Some((live, live_e)) = self.stage.monitor_bands(live_route) {
                     ui.add_space(6.0);
-                    request_repaint_after_if_visible(ui.ctx(), Duration::from_millis(66));
-                    let live = volume_boss_dsp::live_stage_auto_bands();
-                    let live_e = volume_boss_dsp::live_stage_auto_elevs();
                     let fmt_band = |name: &str, c: Option<(f32, f32)>, ez: Option<f32>| -> String {
                         match c {
                             Some((x, y)) => {
@@ -5349,7 +5364,7 @@ impl VolumeToolsApp {
                     self.listening_panel.show(
                         ui,
                         self.sound_3d_enabled,
-                        self.routing_enabled && self.direct_drive_telemetry.is_some_and(|t| t.sound_3d_active),
+                        live_route,
                         self.sound_3d_processing_enabled,
                     );
                 }

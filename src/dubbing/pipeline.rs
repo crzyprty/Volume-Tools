@@ -606,7 +606,7 @@ mod tests {
             }
             eprintln!("Synthesized {id:?}");
         }
-        assert_eq!(fingerprints.len(), 8);
+        assert_eq!(fingerprints.len(), 19);
         offline::release();
         assert!(!pcm.is_empty());
         for id in models::Asr::MENU

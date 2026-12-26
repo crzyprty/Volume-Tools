@@ -98,6 +98,7 @@ include!("archive.rs");
 include!("offline_catalog.rs");
 include!("whisper_catalog.rs");
 include!("translation_assets.rs");
+include!("text_model_assets.rs");
 include!("local_catalog.rs");
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Voice {
@@ -135,10 +136,20 @@ pub enum Voice {
     Davefx,
     Irina,
     Paola,
+    Faber,
+    Pim,
+    Gosia,
+    Lisa,
+    Lada,
+    Jirka,
+    Harri,
+    Rapunzelina,
+    Kareem,
+    Vais1000,
 }
 impl Asr {
     // Automatic and source-guided recognizers both run locally.
-    pub const PICKS: [Self; 10] = [
+    pub const PICKS: [Self; 20] = [
         Self::OmniLarge,
         Self::LargeV3Turbo,
         Self::QwenLarge,
@@ -149,14 +160,34 @@ impl Asr {
         Self::Cohere,
         Self::Small,
         Self::Tiny,
+        Self::LargeV3Q5,
+        Self::Turbo,
+        Self::Medium,
+        Self::Base,
+        Self::LargeV3TurboQ8,
+        Self::LargeV2,
+        Self::MediumQ5,
+        Self::SmallFull,
+        Self::BaseQ5,
+        Self::TinyQ5,
     ];
 
-    pub fn picks_for(source: Option<&str>) -> [Self; 10] {
-        if source.is_some() {
-            return Self::PICKS;
-        }
-        [Self::LargeV3Turbo, Self::LargeV3, Self::QwenLarge, Self::LargeV3Q5,
-         Self::Qwen, Self::Turbo, Self::Medium, Self::Small, Self::Base, Self::Tiny]
+    pub fn picks_for(source: Option<&str>) -> [Self; 20] {
+        // Replace source-specific engines that cannot recognize the selected language.
+        Self::PICKS.map(|asr| {
+            if let Some(pack) = asr.archive()
+                && !source.is_some_and(|tag| pack.supports(tag))
+            {
+                return match asr {
+                    Self::OmniLarge => Self::LargeV2Q5,
+                    Self::Omni => Self::MediumQ8,
+                    Self::ParakeetV3 => Self::SmallQ8,
+                    Self::Cohere => Self::BaseQ8,
+                    _ => asr,
+                };
+            }
+            asr
+        })
     }
 
     pub fn needs_source(self) -> bool {
@@ -165,7 +196,7 @@ impl Asr {
 }
 include!("smart_match.rs");
 impl Mt {
-    pub const PICKS: [Self; 10] = [
+    pub const PICKS: [Self; 20] = [
         Self::Hy,
         Self::Index2,
         Self::Hy7,
@@ -176,6 +207,16 @@ impl Mt {
         Self::Vox,
         Self::Nllb,
         Self::Index9,
+        Self::Hy15Small,
+        Self::Hy15Large,
+        Self::MBart,
+        Self::Hy2Small,
+        Self::Qwen3Instruct,
+        Self::Qwen3Large,
+        Self::Hy2Large,
+        Self::Riva,
+        Self::Tower,
+        Self::Tri,
     ];
 
     pub fn access_page(self) -> Option<&'static str> {
@@ -187,11 +228,27 @@ impl Mt {
     }
 
     pub(super) fn python(self) -> bool {
-        matches!(self, Self::Index2 | Self::Index9 | Self::Gemma | Self::Plamo | Self::Madlad | Self::Vox)
+        matches!(
+            self,
+            Self::Index2 | Self::Index9 | Self::Gemma | Self::Plamo | Self::Madlad | Self::Vox
+                | Self::Hy15Small | Self::Hy15Large | Self::Tower | Self::Tri
+                | Self::MBart | Self::Hy2Small | Self::Qwen3Instruct | Self::Qwen3Large
+                | Self::Hy2Large | Self::Riva
+        )
     }
 
     pub(crate) fn validate_languages(self, src: Option<&str>, dst: &str) -> Result<(), String> {
         let allowed = match self {
+            Self::Hy15Small | Self::Hy15Large | Self::Hy2Small | Self::Hy2Large => "zh en fr pt es ja tr ru ar ko th it de vi ms id tl hi pl cs nl uk kk",
+            Self::MBart => "ar cs de en es fi fr hi it ja kk ko nl ru tr vi zh az id pl pt sv th tl uk",
+            Self::Riva => {
+                if language_code(dst) != "en" && src.is_some_and(|s| language_code(s) != "en") {
+                    return Err("Riva requires English as the source or target.".into());
+                }
+                "en cs de el es fi fr it nl pl pt ru sv zh ja hi ko uk ar vi tr id th"
+            }
+            Self::Tri => "en ko ja zh",
+            Self::Tower => "en de fr zh pt nl ru ko it es",
             Self::Plamo => "ja en zh ko ar az de es fr hi id it kk ms nl pl ru th tl uz vi",
             Self::Vox => "en zh hi es ar fr pt id ru de ja vi tr tl ko th it pl uk ms nl cs",
             _ => return Ok(()),
@@ -232,6 +289,16 @@ impl Voice {
         (Self::Davefx, DAVEFX.label, DAVEFX.details),
         (Self::Irina, IRINA.label, IRINA.details),
         (Self::Paola, PAOLA.label, PAOLA.details),
+        (Self::Faber, FABER.label, FABER.details),
+        (Self::Pim, PIM.label, PIM.details),
+        (Self::Gosia, GOSIA.label, GOSIA.details),
+        (Self::Lisa, LISA.label, LISA.details),
+        (Self::Lada, LADA.label, LADA.details),
+        (Self::Jirka, JIRKA.label, JIRKA.details),
+        (Self::Harri, HARRI.label, HARRI.details),
+        (Self::Rapunzelina, RAPUNZELINA.label, RAPUNZELINA.details),
+        (Self::Kareem, KAREEM.label, KAREEM.details),
+        (Self::Vais1000, VAIS1000.label, VAIS1000.details),
         (
             Self::Windows,
             "Windows",
@@ -344,7 +411,7 @@ impl Voice {
         ),
     ];
 
-    pub const PICKS: [Self; 10] = [
+    pub const PICKS: [Self; 20] = [
         Self::Supertonic,
         Self::Pokka,
         Self::Windows,
@@ -355,12 +422,30 @@ impl Voice {
         Self::Irina,
         Self::Paola,
         Self::Fahrettin,
+        Self::Faber,
+        Self::Pim,
+        Self::Gosia,
+        Self::Lisa,
+        Self::Lada,
+        Self::Jirka,
+        Self::Harri,
+        Self::Rapunzelina,
+        Self::Kareem,
+        Self::Vais1000,
     ];
 
-    pub fn picks_for(target: &str) -> [Self; 10] {
+    pub fn picks_for(target: &str) -> [Self; 20] {
+        // Keep the available engines first, then their fixed speaker profiles.
         let mut picks = Self::PICKS;
-        picks.sort_by_key(|&voice| Choices { voice, ..Default::default() }
-            .validate_voice(target).is_err());
+        let supported = |voice| Choices { voice, ..Default::default() }.validate_voice(target).is_ok();
+        picks.sort_by_key(|&voice| !supported(voice));
+        let mut extra = Self::MENU.iter()
+            .map(|row| row.0)
+            .filter(|&voice| !Self::PICKS.contains(&voice) && supported(voice));
+        for voice in picks.iter_mut().skip_while(|v| supported(**v)) {
+            let Some(next) = extra.next() else { break };
+            *voice = next;
+        }
         picks
     }
 
@@ -382,16 +467,6 @@ impl Voice {
 
     pub(super) fn style(self, male: bool) -> Option<usize> {
         match self {
-            Self::Windows
-            | Self::Pokka | Self::PokkaMini
-            | Self::Dfki
-            | Self::Fahrettin
-            | Self::Fettah
-            | Self::Lessac
-            | Self::Thorsten
-            | Self::Siwis
-            | Self::Davefx
-            | Self::Paola | Self::Irina => None,
             Self::Supertonic => Some(if male { 5 } else { 0 }),
             Self::F1 => Some(0),
             Self::F2 => Some(1),
@@ -413,6 +488,7 @@ impl Voice {
             Self::V2M3 => Some(17),
             Self::V2M4 => Some(18),
             Self::V2M5 => Some(19),
+            _ => None,
         }
     }
 }
@@ -1272,7 +1348,7 @@ mod tests {
         assert!(Asr::PICKS.contains(&Asr::Small));
         assert!(Voice::PICKS.contains(&Voice::Supertonic));
         assert!(Voice::PICKS.contains(&Voice::Windows));
-        assert_eq!(Asr::PICKS.len(), 10);
+        assert_eq!(Asr::PICKS.len(), 20);
         for id in [Asr::LargeV3, Asr::LargeV3Turbo, Asr::OmniLarge, Asr::Omni] {
             assert!(Asr::PICKS.contains(&id));
             assert_eq!(serde_json::from_str::<Asr>(&serde_json::to_string(&id).unwrap()).unwrap(), id);
@@ -1285,7 +1361,7 @@ mod tests {
             assert_eq!(Choices { asr: id, ..Default::default() }.validate_speech(None).is_err(), src.is_some());
             for mt in Mt::PICKS {
                 let choices = Choices { asr: id, mt, ..Default::default() };
-                choices.validate(src, "de-DE").unwrap();
+                choices.validate(src, if mt == Mt::Tri { "ja-JP" } else { "de-DE" }).unwrap();
                 assert!(mt.route(None, "tr-TR").pair().is_none());
             }
         }
@@ -1295,7 +1371,7 @@ mod tests {
                 .into_iter()
                 .collect::<HashSet<_>>()
                 .len(),
-            10
+            20
         );
         let packs = Asr::MENU.iter().filter_map(|row| row.0.archive())
             .chain(Voice::MENU.iter().filter_map(|row| row.0.archive()));
@@ -1304,22 +1380,49 @@ mod tests {
             assert!(hashes.insert(p.download.sha256));
             assert!(p.download.url.ends_with(p.download.name));
         }
-        assert_eq!(hashes.len(), 20);
+        assert_eq!(hashes.len(), 30);
         for (locale, _, _) in crate::languages::TARGET_LANGUAGES {
+            let speech = Asr::picks_for(Some(locale));
+            check(speech, Asr::MENU);
+            for asr in speech {
+                Choices { asr, ..Default::default() }.validate_speech(Some(locale)).unwrap();
+            }
             let voices = Voice::picks_for(locale);
+            for &(voice, _, _) in Voice::MENU {
+                if voice.archive().is_some_and(|pack| pack.supports(locale)) {
+                    assert!(voices.contains(&voice), "{locale}: {voice:?}");
+                }
+            }
             check(voices, Voice::MENU);
-            assert_eq!(voices.len(), 10);
-            assert_eq!(voices.iter().filter(|v| v.style(false).is_some()).count(), 1);
-            let mut disabled = false;
+            assert_eq!(voices.len(), 20);
+            let mut unsupported = false;
             for voice in voices {
                 let supported = Choices {voice, ..Default::default()}.validate_voice(locale).is_ok();
-                assert!(!disabled || !supported);
-                disabled |= !supported;
+                assert!(!unsupported || !supported);
+                unsupported |= !supported;
             }
         }
+        let turkish = Voice::picks_for("tr-TR");
+        assert_eq!(
+            turkish.iter()
+                .filter(|voice| Choices { voice: **voice, ..Default::default() }
+                    .validate_voice("tr-TR").is_ok())
+                .count(),
+            16
+        );
+        let profiles: HashSet<_> = turkish.iter()
+            .filter(|&&voice| voice != Voice::Supertonic)
+            .filter_map(|v| v.style(false)).collect();
+        assert_eq!(profiles, (0..10).collect());
+        assert!(Mt::Riva.validate_languages(Some("tr-TR"), "en-US").is_ok());
+        assert!(Mt::Riva.validate_languages(Some("fr"), "tr-TR").is_err());
+        assert!(Mt::MBart.validate_languages(Some("en"), "ms-MY").is_err());
+        assert!(Mt::Tri.validate_languages(Some("en"), "tr-TR").is_err());
+        assert!(Mt::Tower.validate_languages(Some("tr"), "en-US").is_err());
+        assert!(Mt::Hy15Small.validate_languages(Some("en"), "tr-TR").is_ok());
         assert!(Mt::Plamo.validate_languages(None, "tr-TR").is_err());
         assert!(Mt::Vox.validate_languages(Some("ja"), "tr-TR").is_ok());
-        assert_eq!(Voice::PICKS.len(), 10);
+        assert_eq!(Voice::PICKS.len(), 20);
         assert_eq!(Voice::PICKS.iter().filter(|v| v.pokka()).count(), 1);
         for files in [POKKA, POKKA_MINI] {
             assert!(files.iter().any(|m| m.name == "voices/ATTRIBUTION.md"));

@@ -504,7 +504,11 @@ fn opus_translation() {
 #[ignore = "Requires validated local translation files"]
 fn selected_translation_smoke() {
     let id: Mt = serde_json::from_value(serde_json::Value::String(std::env::var("VT_TEST_MT").unwrap())).unwrap();
-    let (dst, expected) = if id == Mt::Plamo { ("de", "bahnhof") } else { ("tr", "tren") };
+    let (dst, expected) = match id {
+        Mt::Plamo | Mt::Tower => ("de", "bahnhof"),
+        Mt::Tri => ("zh", "站"),
+        _ => ("tr", "tren"),
+    };
     let output = translate("Where is the train station?", "en", dst, id).unwrap();
     assert!(output.to_lowercase().contains(expected), "{id:?}: {output}");
     release();

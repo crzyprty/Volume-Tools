@@ -1,6 +1,6 @@
 [package]
 name = "volume-tools"
-version = "1.3.23"
+version = "1.3.24"
 authors = ["All Tools"]
 edition = "2024"
 publish = false

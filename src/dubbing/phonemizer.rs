@@ -118,6 +118,16 @@ pub(crate) fn phonemes(
         Voice::Davefx => "es",
         Voice::Paola => "it",
         Voice::Irina => "ru",
+        Voice::Faber => "pt-br",
+        Voice::Pim => "nl",
+        Voice::Gosia => "pl",
+        Voice::Lisa => "sv",
+        Voice::Lada => "uk",
+        Voice::Jirka => "cs",
+        Voice::Harri => "fi",
+        Voice::Rapunzelina => "el",
+        Voice::Kareem => "ar",
+        Voice::Vais1000 => "vi",
         _ => return Err("Not a Piper voice".into()),
     };
     if text.len() > 4095 || text.trim().is_empty() || text.contains('\0') {
@@ -222,6 +232,16 @@ mod tests {
             (Voice::Davefx, "Buenos días."),
             (Voice::Paola, "Buongiorno."),
             (Voice::Irina, "Доброе утро."),
+            (Voice::Faber, "Bom dia."),
+            (Voice::Pim, "Goedemorgen."),
+            (Voice::Gosia, "Dzień dobry."),
+            (Voice::Lisa, "God morgon."),
+            (Voice::Lada, "Доброго ранку."),
+            (Voice::Jirka, "Dobré ráno."),
+            (Voice::Harri, "Hyvää huomenta."),
+            (Voice::Rapunzelina, "Καλημέρα."),
+            (Voice::Kareem, "صباح الخير."),
+            (Voice::Vais1000, "Chào buổi sáng."),
         ] {
             super::super::sync_voice(voice).unwrap();
             let dir = voice.archive().unwrap().ready().unwrap();
@@ -231,7 +251,13 @@ mod tests {
                 assert_eq!(sentences.len(), 2);
                 assert!(sentences[1].contains(&('ʃ' as i32)));
             }
-            eprintln!("Verified {voice:?}");
+            let locale = voice.archive().unwrap().languages;
+            let (samples, rate, channels) =
+                super::super::super::offline::render(voice, locale, text, 100).unwrap();
+            assert_eq!(channels, 1);
+            assert!(samples.len() > rate as usize / 5);
+            assert!(samples.iter().any(|v| v.abs() > 0.005));
+            eprintln!("Verified {voice:?}: {} frames at {rate} Hz", samples.len());
         }
     }
 }
