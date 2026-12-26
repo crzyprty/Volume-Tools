@@ -226,8 +226,21 @@ fn supertonic_local_voices() {
 #[ignore = "Requires verified Supertonic files"]
 fn all_voice_styles_render() {
     for i in 0..10 {
-        let pcm = render("Merhaba, nasılsın?", "tr-TR", i, 118, &|| false).unwrap();
+        let pcm = render("The next train leaves at ten. Please check the platform.", "en-US", i, 100, &|| false).unwrap();
         assert!(pcm.len() > RATE / 3 && pcm.iter().any(|s| s.abs() > 0.01));
+        if let Some(dir) = std::env::var_os("VT_VOICE_SAMPLES") {
+            let label = format!("{}{}.wav", if i < 5 { "F" } else { "M" }, i % 5 + 1);
+            let mut writer = hound::WavWriter::create(Path::new(&dir).join(label), hound::WavSpec {
+                channels: 1, sample_rate: RATE as u32, bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            }).unwrap();
+            for sample in pcm {
+                writer.write_sample((sample.clamp(-1., 1.) * i16::MAX as f32) as i16).unwrap();
+            }
+            writer.finalize().unwrap();
+        }
+        let tr = render("Merhaba, nasılsın?", "tr-TR", i, 118, &|| false).unwrap();
+        assert!(tr.len() > RATE / 3 && tr.iter().any(|s| s.abs() > 0.01));
     }
     release();
 }

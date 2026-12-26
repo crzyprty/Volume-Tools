@@ -136,40 +136,30 @@ pub enum Voice {
 }
 impl Asr {
     // Quality-first multilingual models, followed by lighter local choices.
-    pub const PICKS: [Self; 20] = [
+    // Both Qwen and its multilingual Whisper fallback return language IDs.
+    pub const PICKS: [Self; 10] = [
         Self::QwenLarge,
         Self::LargeV3,
-        Self::Cohere,
         Self::LargeV3Turbo,
         Self::LargeV2,
-        Self::LargeV3Q5,
-        Self::LargeV2Q5,
-        Self::Turbo,
-        Self::OmniLarge,
-        Self::Medium,
         Self::Qwen,
-        Self::ParakeetV3,
-        Self::Omni,
+        Self::Medium,
+        Self::Turbo,
         Self::Small,
         Self::Base,
         Self::Tiny,
-        Self::Sense,
-        Self::FastConformer,
-        Self::Dolphin,
-        Self::Moonshine,
     ];
-
 }
 include!("smart_match.rs");
 impl Mt {
     pub const PICKS: [Self; 10] = [
         Self::Hy7,
         Self::Hy,
-        Self::M2M,
         Self::M2Fp32,
         Self::M2Fp16,
         Self::M2Int8,
         Self::M2Uint8,
+        Self::M2M,
         Self::M2Q4,
         Self::M2Bnb4,
         Self::Opus,
@@ -314,17 +304,32 @@ impl Voice {
     ];
 
     pub const PICKS: [Self; 10] = [
-        Self::Pokka,
         Self::Supertonic,
+        Self::Pokka,
         Self::PokkaMini,
+        Self::F2,
+        Self::M2,
+        Self::F3,
+        Self::M3,
+        Self::F4,
+        Self::M4,
         Self::Windows,
-        Self::Fahrettin,
-        Self::Lessac,
-        Self::Thorsten,
-        Self::Siwis,
-        Self::Davefx,
-        Self::Irina,
     ];
+
+    pub fn picks_for(target: &str) -> [Self; 10] {
+        let mut picks = Self::PICKS;
+        // Use additional distinct studio voices when Pokka lacks this language.
+        if super::voice_model::supports(target, 0) {
+            for (index, alternative) in [(1, Self::M5), (2, Self::F5)] {
+                if super::pokka::validate(picks[index], target).is_err() {
+                    picks[index] = alternative;
+                }
+            }
+        }
+        picks.sort_by_key(|&voice| Choices { voice, ..Default::default() }
+            .validate_voice(target).is_err());
+        picks
+    }
 
     pub(super) fn pokka(self) -> bool {
         matches!(self, Self::Pokka | Self::PokkaMini)
@@ -1191,15 +1196,20 @@ mod tests {
         assert!(Asr::PICKS.contains(&Asr::Small));
         assert!(Voice::PICKS.contains(&Voice::Supertonic));
         assert!(Voice::PICKS.contains(&Voice::Windows));
-        assert_eq!(Asr::PICKS.len(), 20);
-        for id in [Asr::LargeV3, Asr::LargeV3Turbo, Asr::LargeV2, Asr::LargeV3Q5, Asr::LargeV2Q5, Asr::Turbo] {
+        assert_eq!(Asr::PICKS.len(), 10);
+        for id in [Asr::LargeV3, Asr::LargeV3Turbo, Asr::LargeV2, Asr::Turbo] {
             assert!(Asr::PICKS.contains(&id));
             assert_eq!(serde_json::from_str::<Asr>(&serde_json::to_string(&id).unwrap()).unwrap(), id);
         }
         assert_eq!(Asr::PICKS[0], Asr::QwenLarge);
         assert!(Asr::PICKS.contains(&Asr::Small));
         for id in Asr::PICKS {
-            assert!(id.archive().is_some() || id.whisper().is_some());
+            assert!(!id.english_only() && id.archive().is_none() && id.whisper().is_some());
+            for mt in Mt::PICKS {
+                let choices = Choices { asr: id, mt, ..Default::default() };
+                choices.validate(None, "tr-TR").unwrap();
+                assert!(mt.route(None, "tr-TR").pair().is_none());
+            }
         }
         assert_eq!(
             Mt::PICKS
@@ -1209,16 +1219,25 @@ mod tests {
                 .len(),
             10
         );
-        let packs = Asr::PICKS
-            .into_iter()
-            .filter_map(Asr::archive)
-            .chain(Voice::PICKS.into_iter().filter_map(Voice::archive));
+        let packs = Asr::MENU.iter().filter_map(|row| row.0.archive())
+            .chain(Voice::MENU.iter().filter_map(|row| row.0.archive()));
         let mut hashes = HashSet::new();
         for p in packs {
             assert!(hashes.insert(p.download.sha256));
             assert!(p.download.url.ends_with(p.download.name));
         }
-        assert_eq!(hashes.len(), 14);
+        assert_eq!(hashes.len(), 19);
+        for (locale, _, _) in crate::languages::TARGET_LANGUAGES {
+            let voices = Voice::picks_for(locale);
+            check(voices, Voice::MENU);
+            assert_eq!(voices.len(), 10);
+            assert!(voices.iter().all(|voice| voice.archive().is_none()));
+            if super::super::voice_model::supports(locale, 0) {
+                for voice in voices {
+                    Choices { voice, ..Default::default() }.validate_voice(locale).unwrap();
+                }
+            }
+        }
         assert_eq!(Voice::PICKS.len(), 10);
         assert_eq!(Voice::PICKS.iter().filter(|v| v.pokka()).count(), 2);
         for files in [POKKA, POKKA_MINI] {

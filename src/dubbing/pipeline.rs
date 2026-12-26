@@ -574,7 +574,7 @@ mod tests {
         let mut pcm = Vec::new();
         let mut russian = Vec::new();
         let mut fingerprints = std::collections::HashSet::new();
-        for id in models::Voice::PICKS {
+        for &(id, _, _) in models::Voice::MENU {
             let Some(pack) = id.archive() else { continue };
             let code = pack.languages;
             let audio = synthesize(
@@ -609,8 +609,8 @@ mod tests {
         assert_eq!(fingerprints.len(), 8);
         offline::release();
         assert!(!pcm.is_empty());
-        for id in models::Asr::PICKS
-            .into_iter()
+        for id in models::Asr::MENU
+            .iter().map(|row| row.0)
             .filter(|id| id.archive().is_some())
         {
             eprintln!("Opening {id:?}");
@@ -668,22 +668,7 @@ mod tests {
         let mut failures = Vec::new();
         for id in models::Asr::PICKS {
             let mut engine = Recognizer::open_choice(Arc::new(AtomicBool::new(true)), id).unwrap();
-            if id == models::Asr::Dolphin {
-                let audio = synthesize(
-                    translation_sample("ru").unwrap(),
-                    "ru-RU",
-                    false,
-                    100,
-                    Some(models::Voice::Irina),
-                    || false,
-                )
-                .unwrap();
-                let mut ru = Vec::new();
-                Converter::new(audio.rate).push(&audio.pcm, &mut ru);
-                assert!(engine.read(&ru, Some("ru")).unwrap().is_some());
-                continue;
-            }
-            let result = engine.read(&pcm, Some("en")).unwrap();
+            let result = engine.read(&pcm, None).unwrap();
             if result.is_some_and(|(s, lang, _)| lang == "en" && s.to_lowercase().contains("station")) {
                 eprintln!("Recognized {id:?}");
             } else { failures.push(id); }

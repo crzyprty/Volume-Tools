@@ -527,7 +527,7 @@ fn render_speech_models(
     ui.add_space(3.);
     ui.columns(2, |cols| {
         pick(&mut cols[0], "Translate", &mut choices.mt, Mt::MENU, Mt::PICKS, |_| None);
-        pick(&mut cols[1], "Voice", &mut choices.voice, Voice::MENU, Voice::PICKS,
+        pick(&mut cols[1], "Voice", &mut choices.voice, Voice::MENU, Voice::picks_for(target),
             |voice| models::Choices { voice, ..matched }.validate_voice(target).err());
     });
     smart.keep_mt |= matched.mt != choices.mt;

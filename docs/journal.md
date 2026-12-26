@@ -2,6 +2,21 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 26 Aralık 2026 · 1.3.20 otomatik dil algılama ve ses profilleri
+
+**Başlangıç** — git fetch origin, status ve log ile 9f8abee doğrulandı. Önceki Actions bekliyordu. Yerel Mixkit kodu, eski günlük ve konsol kayıtları korundu. Yerel kurulum Mixkit değişikliğini içeriyor, commit dışında tutuldu.
+
+**Değişiklik** — src/dubbing/models.rs, pipeline.rs, voice_model.rs ve src/main.rs içinde Speech için otomatik dil algılayan on seçenek, Translate için on seçim ve hedef dile göre sıralanan on Voice profili. OPUS otomatik kaynakta M2M100 kullanır. Supertonic 3 desteklenen hedefte Pokka eksikse ek profiller sunar. Önceki kayıtlar okunur. Sıralama kullanım önerisidir. Tam model karşılaştırması yapılmadı. README, yardım, gizlilik, qa/web/help.spec.js, Cargo paketleri, kilitler, build.rs ve Inno sürümü güncellendi.
+
+**Denetim** — .agents/qa.ps1 prepare ve scripts/prepare-ort.ps1, rust (503 geçti, 69 atlandı), cargo test --locked --bin volume-tools window_fit (3/3), npm ci --ignore-scripts ve web (Chrome 6/6) geçti. Supertonic ve Pokka model kartları incelendi. Yerel model klasörüne tekrar erişilemeyince ayrı test dizininde 16 Supertonic dosyası SHA-256 ile doğrulandı. all_voice_styles_render --ignored ile Türkçe ve İngilizce on profil ses verdi. Büyük geçici test paketi temizlendi. Yerel HTML karşılaştırma dosyasının ilk kontrolünde yanlış Node işlev adı kullanıldı. pathToFileURL ile Chrome 10 ayrı ses ve 360 piksel genişliği doğruladı. Her Speech modelinde canlı dil tespiti sınanmadı.
+
+**Paket** — .agents/qa.ps1 setup ve scripts/build-setup.cmd geçti. Kullanılmayan kod ve bağlayıcı uyarıları var. DSP ve RAW geçti. Get-AuthenticodeSignature ve Get-FileHash ile 1.3.20.0 kurulumları denetlendi.
+
+- VolumeTools-Setup.exe imzasız, SHA-256 1560B708D4C4D6B3C32BA2CF7F4CE2456118EC0100A523B82AD22D45C97D8FC7
+- VolumeTools-Setup-Test.exe yerel test imzası geçerli, SHA-256 9B7E2F62E84A7727E091EB54E86FB5A31485BF3267D264D4FB1192199580F3A1
+
+**Sonraki adım** — git diff --cached --check, push ve fetch sonrası uzak ağaç ve Windows Actions kontrolü. Gerçek cihazda çok dilli konuşma sınanmalı.
+
 ## 26 Aralık 2026 · 1.3.19 Smart Match, Hugging Face ve çevrim içi duvar kâğıtları
 
 **Başlangıç** — git fetch origin, status ve log ile 3e1cf78 doğrulandı. Önceki Actions bekliyordu. Yerel Mixkit kodu ve eski günlük kayıtları korundu, bu commit dışında tutuldu. Yerel kurulum bu Mixkit değişikliğini de içeriyor.
