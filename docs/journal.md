@@ -2,6 +2,13 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 26 Aralık 2026 · 1.3.15 yerel paket doğrulaması
+
+866afb2 git push ile gönderildi, git fetch ve rev-parse ile uzak ağaç eşleşti. [Windows denetiminde](https://github.com/crzyprty/Volume-Tools/actions/runs/51916979770) web denemeleri geçti, Rust çalışması başladı. cargo test --locked --bin volume-tools ile window_fit 3/3, yerel Mixkit akış kontrolü --ignored ile 1/1 geçti. Son .agents/qa.ps1 setup ve scripts/build-setup.cmd başarılı. Kullanılmayan kod uyarıları var. DSP ve RAW öz sınamaları geçti. Get-AuthenticodeSignature ve Get-FileHash ile 1.3.15.0 doğrulandı. Yerel paketler çalışma kopyasındaki Mixkit desteğini içeriyor.
+
+- VolumeTools-Setup.exe imzasız, SHA-256 `11A23677082A66E3171D38E197807994CBB1EDB0DFC0B679FD297EE1B80E4278`
+- VolumeTools-Setup-Test.exe yerel test imzası geçerli, SHA-256 `7762379640D5F988E9B3234D1AB713750FA3A19202959C2BAFED1EDB3A1622BB`
+
 ## 26 Aralık 2026 · 1.3.15 Studio kaydı ve duvar kâğıdı geçişleri
 
 **Başlangıç** — git status, fetch origin ve log ile 67db00b doğrulandı. gh bulunamadığı için API üzerinden önceki Windows denetiminin (51847209890) başarılı olduğu kontrol edildi. Yerel Mixkit değişiklikleri çalışma kopyasında korundu.

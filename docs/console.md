@@ -105,3 +105,4 @@ Bu tabloyu `.agents/qa.ps1` günceller. `+local` işareti henüz commit edilmemi
 | 2026-12-26 07:34:38Z | 67db00b6b883+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 202 |
 | 2026-12-26 07:39:24Z | 67db00b6b883+local | cargo test --workspace --locked --no-fail-fast | 0 | 34 |
 | 2026-12-26 07:40:42Z | 67db00b6b883+local | cargo test --workspace --locked --no-fail-fast | 0 | 29 |
+| 2026-12-26 07:40:42Z | 67db00b6b883+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 165 |
