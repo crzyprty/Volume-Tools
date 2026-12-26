@@ -1060,7 +1060,7 @@ fn synthesize_streamelements_tts(
 }
 
 /// Phase-aligned WSOLA time-scaling without altering pitch (`speed > 1.0` speaks faster).
-fn wsola_time_scale(samples: &[f32], sample_rate: u32, channels: usize, speed: f32) -> Vec<f32> {
+pub(super) fn wsola_time_scale(samples: &[f32], sample_rate: u32, channels: usize, speed: f32) -> Vec<f32> {
     let speed = speed.clamp(0.60, 1.85);
     if samples.is_empty() || sample_rate == 0 || channels == 0 || (speed - 1.0).abs() < 0.03 {
         return samples.to_vec();

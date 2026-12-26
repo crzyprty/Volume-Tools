@@ -20,14 +20,14 @@ for (const file of ['faq', 'privacy']) {
         'Amp controls restoration', '316.23× (about +50 dB)', 'live output has no limiter',
         'reduce the slider manually', 'Piper voices also download a verified 62 MB',
         'BOOST INACTIVE', 'Provider has ten options', '20 Speech models and ten choices each for Translate and Voice',
-        'Duck lowers the original audio', '0.75× to 2.00×', '6.8 GB',
+        'Duck lowers the original audio', '0.75× to 2.00×', '6.1 GB', 'Pokka Mini', 'Hy-MT3 7B', 'Google Cloud Translation', 'Local is the default',
         'PolyForm Shield 1.0.0', 'Earlier MIT grants remain valid', 'SysVAD driver uses MS-PL',
         'Shared WASAPI is tried first', 'fallback if supported', 'Code 52', 'low device volume'
       ]) {
         await expect(body).toContainText(phrase);
       }
       await expect(body).not.toContainText(/play audio file|click\s+studio|\+100 dB|peak protection|±0\.995|600%–1000%|RAW APO bypass/i);
-      await expect(body).not.toContainText(/All models|exceeds 30 GB|spoken dubbing output volume|dubbing voice boost/i);
+      await expect(body).not.toContainText(/MyMemory|Auto \(online\)|All models|exceeds 30 GB|spoken dubbing output volume|dubbing voice boost/i);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       expect(overflow).toBeLessThanOrEqual(1);
       if (file === 'faq') {

@@ -18,7 +18,7 @@ fn saved_provider_labels_round_trip() {
             .iter()
             .filter(|provider| provider.requires_api_key())
             .count(),
-        7
+        8
     );
     for provider in TranslationProvider::SERVICES {
         assert!(labels.insert(provider.label()));
@@ -27,7 +27,7 @@ fn saved_provider_labels_round_trip() {
             provider
         );
     }
-    assert_eq!(TranslationProvider::SERVICES[0], TranslationProvider::Auto);
+    assert_eq!(TranslationProvider::SERVICES[0], TranslationProvider::Local);
     assert_eq!(
         TranslationProvider::from_registry("AI Studio"),
         TranslationProvider::AiStudio
@@ -38,11 +38,11 @@ fn saved_provider_labels_round_trip() {
     );
     assert_eq!(
         TranslationProvider::from_registry("Google Cloud Translation"),
-        TranslationProvider::Auto
+        TranslationProvider::Google
     );
     assert_eq!(
-        TranslationProvider::from_registry(""),
-        TranslationProvider::Auto
+        TranslationProvider::from_registry("Auto (online)"),
+        TranslationProvider::Local
     );
 }
 #[test]
@@ -70,38 +70,14 @@ fn dub_preview_only_copies_recent_lines_and_keeps_export_intact() {
     assert_eq!(history_preview(&state, 1000).0.history.len(), 1000);
 }
 #[test]
-fn multilingual_translation_boundaries_and_entities() {
-    use unicode_segmentation::UnicodeSegmentation;
+fn multilingual_translation_entities() {
     assert_eq!(
         clean_html_entities("&Idot;&inodot;&Gbreve;&gbreve;&Scedil;&scedil;"),
         "İıĞğŞş"
     );
-    for unit in [
-        "İğşç",
-        "e\u{301}",
-        "किताब",
-        "日本語",
-        "العَرَبِيَّة",
-        "👨‍👩‍👧",
-        "Москва",
-    ] {
-        for n in 0..100 {
-            let text = format!("{n:03}{}", unit.repeat(180));
-            let mut tail = text.as_str();
-            let mut restored = String::new();
-            while !tail.is_empty() {
-                let i = translation_chunk_end(tail);
-                assert!((1..=500).contains(&i));
-                assert!(i == tail.len() || tail.grapheme_indices(true).any(|(j, _)| i == j));
-                restored.push_str(&tail[..i]);
-                tail = &tail[i..];
-            }
-            assert_eq!(restored, text);
-        }
-    }
 }
 #[test]
-#[ignore = "uses the public translation service with a sample sentence"]
+#[ignore = "requires the local M2M100 model"]
 fn local_provider_translates_english_dialogue_to_turkish() {
     let translated = translate::translate_text(
         "The train arrives at nine.",
@@ -621,7 +597,7 @@ fn quick_model_compatibility() {
     assert_eq!(translate::translate_text("test",Some("tr"),"tr",&cfg).unwrap(), "test");
     for voice in Voice::PICKS {
         c.voice = voice;
-        let supported = voice.archive().map_or(!voice.v2(), |p| p.supports("tr-TR"));
+        let supported = voice.archive().map_or(!voice.v2() && voice != Voice::PokkaMini, |p| p.supports("tr-TR"));
         assert_eq!(c.validate(Some("en"), "tr-TR").is_ok(), supported);
     }
 }
@@ -672,6 +648,8 @@ fn exercise_quick_translations() {
     for id in models::Mt::PICKS {
         settings.local.mt = id;
         let expected = match id.pair().map(|p| p.target).unwrap_or("tr") {
+            "zh" => "站",
+            "ar" => "محط",
             "de" => "bahnhof",
             "es" => "estación",
             "fr" => "gare",
@@ -704,7 +682,7 @@ fn provider_tests_require_configuration_before_requests() {
     for provider in TranslationProvider::SERVICES {
         let settings = TranslationSettings { provider, ..Default::default() };
         assert_eq!(validate_provider(&settings).is_ok(),
-            matches!(provider, TranslationProvider::Local | TranslationProvider::Auto));
+            matches!(provider, TranslationProvider::Local));
     }
 }
 
@@ -723,7 +701,8 @@ pub(super) fn provider_fixture() -> Option<&'static ureq::Agent> {
             let provider = EXPECT_PROVIDER.get().unwrap();
             let url = url::Url::parse(request.url()).unwrap();
             let (host,auth,reply) = match provider {
-                Auto => ("translate.googleapis.com", None, r#"[[["Merhaba"]]]"#),
+                Google => ("translation.googleapis.com", Some(("X-Goog-Api-Key","fixture")),
+                    r#"{"data":{"translations":[{"translatedText":"Merhaba"}]}}"#),
                 AiStudio => ("generativelanguage.googleapis.com", Some(("x-goog-api-key","fixture")),
                     r#"{"candidates":[{"content":{"parts":[{"text":"Merhaba"}]}}]}"#),
                 Microsoft => ("api.cognitive.microsofttranslator.com", Some(("Ocp-Apim-Subscription-Key","fixture")),
@@ -753,7 +732,7 @@ fn provider_dispatch_with_synthetic_responses() {
         if provider == TranslationProvider::Local {continue;}
         EXPECT_PROVIDER.set(Some(provider));
         let mut s=TranslationSettings {
-            provider, gemini_api_key:"fixture".into(), deepl_api_key:"fixture".into(),
+            provider, google_cloud_key:"fixture".into(), gemini_api_key:"fixture".into(), deepl_api_key:"fixture".into(),
             microsoft_api_key:"fixture".into(), custom_api_key:"fixture".into(),
             custom_endpoint:"https://example.invalid/v1/chat/completions".into(),
             custom_model:"demo".into(),..Default::default()

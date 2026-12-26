@@ -38,9 +38,7 @@ impl VoiceMode {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TranslationProvider {
     #[default]
-    Auto,
     Local,
-    #[allow(dead_code)]
     Google,
     AiStudio,
     DeepL,
@@ -54,8 +52,8 @@ pub enum TranslationProvider {
 
 impl TranslationProvider {
     pub const SERVICES: [Self; 10] = [
-        Self::Auto,
         Self::Local,
+        Self::Google,
         Self::AiStudio,
         Self::DeepL,
         Self::Microsoft,
@@ -68,10 +66,9 @@ impl TranslationProvider {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Auto => "Auto (online)",
             Self::Local => "Local",
             Self::Google => "Google Cloud Translation",
-            Self::AiStudio => "Google",
+            Self::AiStudio => "Google AI Studio",
             Self::DeepL => "DeepL",
             Self::Microsoft => "Microsoft Translator",
             Self::OpenAi => "OpenAI",
@@ -83,7 +80,7 @@ impl TranslationProvider {
     }
 
     pub const fn requires_api_key(self) -> bool {
-        !matches!(self, Self::Auto | Self::Local | Self::Custom)
+        !matches!(self, Self::Local | Self::Custom)
     }
 
     fn chat_index(self) -> Option<usize> {
@@ -95,7 +92,8 @@ impl TranslationProvider {
     fn from_registry(value: &str) -> Self {
         match value.to_ascii_lowercase().as_str() {
             "local" => Self::Local,
-            "google" | "gemini" | "ai studio" | "google gemini" => Self::AiStudio,
+            "google cloud translation" => Self::Google,
+            "google" | "gemini" | "google ai studio" | "ai studio" | "google gemini" => Self::AiStudio,
             "deepl" => Self::DeepL,
             "microsoft translator" => Self::Microsoft,
             "openai" => Self::OpenAi,
@@ -103,7 +101,7 @@ impl TranslationProvider {
             "mistral" => Self::Mistral,
             "deepseek" => Self::DeepSeek,
             "custom" | "custom api" => Self::Custom,
-            _ => Self::Auto,
+            _ => Self::Local,
         }
     }
 }
@@ -181,7 +179,7 @@ impl TranslationSettings {
 impl Default for TranslationSettings {
     fn default() -> Self {
         Self {
-            provider: TranslationProvider::Auto,
+            provider: TranslationProvider::Local,
             local: Default::default(),
             gemini_api_key: String::new(),
             gemini_model: DEFAULT_GEMINI_MODEL.to_string(),
@@ -365,7 +363,7 @@ fn validate_provider(settings: &TranslationSettings) -> Result<(), String> {
         TranslationProvider::Google => {
             require_service_key(&settings.google_cloud_key, settings.provider)?;
         }
-        TranslationProvider::Auto | TranslationProvider::Local => {}
+        TranslationProvider::Local => {}
     }
     Ok(())
 }
@@ -390,7 +388,7 @@ fn resolve_local_languages(
             }
             .into()
         });
-    let dst = if settings.local.mt == models::Mt::Hy {
+    let dst = if matches!(settings.local.mt, models::Mt::Hy | models::Mt::Hy7) {
         source_lang_short(target).ok_or("Unsupported target language")?
     } else {
         models::language_code(target)
@@ -1536,24 +1534,6 @@ fn clean_html_entities(s: &str) -> String {
     out.push_str(rest);
     out
 }
-// MyMemory accepts at most 500 UTF-8 bytes per query.
-// Prefer whitespace, then a complete grapheme for languages without spaces.
-fn translation_chunk_end(text: &str) -> usize {
-    use unicode_segmentation::UnicodeSegmentation;
-    if text.len() <= 500 {
-        return text.len();
-    }
-    let end = text.floor_char_boundary(500);
-    if let Some(i) = text[..end].rfind(char::is_whitespace).filter(|&i| i > 0) {
-        return i;
-    }
-    text.grapheme_indices(true)
-        .map(|(i, _)| i)
-        .take_while(|&i| i <= end)
-        .last()
-        .filter(|&i| i > 0)
-        .unwrap_or(end)
-}
 fn microsoft_target_language(target_short: &str) -> &str {
     match target_short {
         "zh" | "zh-CN" | "cmn" => "zh-Hans",
@@ -1678,6 +1658,8 @@ mod recognition;
 mod speech;
 #[path = "dubbing/unicode_text.rs"]
 pub(crate) mod unicode_text;
+#[path = "dubbing/pokka.rs"]
+mod pokka;
 #[path = "dubbing/voice_model.rs"]
 mod voice_model;
 

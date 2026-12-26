@@ -1,3 +1,47 @@
+const HY7: &[Model] = &[
+    Model {
+        name: "LICENSE.txt",
+        bytes: 9673,
+        sha256: "974b62424d5627567283a4808181293e3ea53894cea7e75341d8e9f5f1b874cc",
+        url: "https://huggingface.co/noxymon/Hy-MT3-7B-ONNX/resolve/c2ab2d6faf28280c211a9941c0cc7504f4d570da/LICENSE.txt",
+    },
+    Model {
+        name: "NOTICE",
+        bytes: 1055,
+        sha256: "69625ee0ad59f01f18dc770cecb9e2718419bc4c5fc22a4d34c8a93e96032c91",
+        url: "https://huggingface.co/noxymon/Hy-MT3-7B-ONNX/resolve/c2ab2d6faf28280c211a9941c0cc7504f4d570da/NOTICE",
+    },
+    Model {
+        name: "model_q4f16.onnx",
+        bytes: 358930,
+        sha256: "2ba0d93077753ff1d3b775ee7d95f41ef631da308e51e795ef663e8cdaf52dab",
+        url: "https://huggingface.co/noxymon/Hy-MT3-7B-ONNX/resolve/c2ab2d6faf28280c211a9941c0cc7504f4d570da/onnx/model_q4f16.onnx",
+    },
+    Model {
+        name: "model_q4f16.onnx_data",
+        bytes: 2054184960,
+        sha256: "9b11211f3c3eb62af6e46b8852790b3583c9ccaeed167a8e2d95cb8b6bb2c02b",
+        url: "https://huggingface.co/noxymon/Hy-MT3-7B-ONNX/resolve/c2ab2d6faf28280c211a9941c0cc7504f4d570da/onnx/model_q4f16.onnx_data",
+    },
+    Model {
+        name: "model_q4f16.onnx_data_1",
+        bytes: 1939341312,
+        sha256: "71109feb03e1d5299e231b23c7044eddf288ee8e4b87e8860d44bbd5c415c940",
+        url: "https://huggingface.co/noxymon/Hy-MT3-7B-ONNX/resolve/c2ab2d6faf28280c211a9941c0cc7504f4d570da/onnx/model_q4f16.onnx_data_1",
+    },
+    Model {
+        name: "model_q4f16.onnx_data_2",
+        bytes: 295296768,
+        sha256: "188e791539c44fde79bf11fb076d1fc37f51bbb0630ed16503002b2625ed674a",
+        url: "https://huggingface.co/noxymon/Hy-MT3-7B-ONNX/resolve/c2ab2d6faf28280c211a9941c0cc7504f4d570da/onnx/model_q4f16.onnx_data_2",
+    },
+    Model {
+        name: "tokenizer.json",
+        bytes: 16388221,
+        sha256: "4185389a69284fdd3ebf737c6120bbeee36cbed9763151fa5bac5986a39e05d4",
+        url: "https://huggingface.co/noxymon/Hy-MT3-7B-ONNX/resolve/c2ab2d6faf28280c211a9941c0cc7504f4d570da/tokenizer.json",
+    },
+];
 const HY: [Model; 3] = [
     Model {
         name: "model.onnx",

@@ -25,7 +25,7 @@ pub(super) fn prepare(model: Mt) -> std::result::Result<(), String> {
         let mut slot = slot.borrow_mut();
         let same = match slot.as_ref() {
             Some(Engine::Seq(current, _)) => *current == model,
-            Some(Engine::Hy(_)) => model == Mt::Hy,
+            Some(Engine::Hy(t)) => model == t.id,
             None => false,
         };
         if !same {
@@ -33,8 +33,8 @@ pub(super) fn prepare(model: Mt) -> std::result::Result<(), String> {
             let dir = models::translation_dir(model)?;
             *slot = Some(
                 match model {
-                    mt if mt != Mt::Hy => Translator::load(&dir, mt).map(|t| Engine::Seq(mt, t)),
-                    _ => Hy::load(&dir).map(Engine::Hy),
+                    Mt::Hy | Mt::Hy7 => Hy::load(&dir, model).map(Engine::Hy),
+                    mt => Translator::load(&dir, mt).map(|t| Engine::Seq(mt, t)),
                 }
                 .map_err(|e| format!("Local model: {e}"))?,
             );
@@ -302,13 +302,29 @@ mod tests {
 // Hy-MT3 INT4. The tokenizer's chat template uses BOS, User, then Assistant.
 // Keep the key/value cache for a single utterance, never across speakers.
 struct Hy {
+    id: Mt,
     decoder: Session,
     tokenizer: Tokenizer,
 }
+fn max_token<T: Copy + Into<f32>>(row: &[T]) -> Result<u32> {
+    let mut best = f32::NEG_INFINITY;
+    let mut token = None;
+    for (i, &v) in row.iter().enumerate() {
+        let value = v.into();
+        if value > best {
+            best = value;
+            token = Some(i as u32);
+        }
+    }
+    token.ok_or_else(|| "Invalid translation scores".into())
+}
+
 impl Hy {
-    fn load(dir: &Path) -> Result<Self> {
+    fn load(dir: &Path, id: Mt) -> Result<Self> {
+        let file = if id == Mt::Hy7 { "model_q4f16.onnx" } else { "model.onnx" };
         Ok(Self {
-            decoder: session(&dir.join("model.onnx"))?,
+            id,
+            decoder: session(&dir.join(file))?,
             tokenizer: Tokenizer::from_file(dir.join("tokenizer.json"))?,
         })
     }
@@ -322,24 +338,24 @@ impl Hy {
             "Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}"
         );
         let sentence = self.tokenizer.encode(prompt, false)?;
-        if sentence.len() > 512
-            || sentence
-                .get_ids()
-                .iter()
-                .any(|i| (120000..120034).contains(i))
-        {
+        // The two exports have different chat templates, token ranges and KV formats.
+        let large = self.id == Mt::Hy7;
+        let reserved = if large { 127957..128167 } else { 120000..120034 };
+        if sentence.len() > 512 || sentence.get_ids().iter().any(|i| reserved.contains(i)) {
             return Err("Invalid or oversized sentence".into());
         }
-        let mut ids = vec![120000i64, 120006];
+        let mut ids = if large { vec![127958i64] } else { vec![120000i64, 120006] };
         ids.extend(sentence.get_ids().iter().copied().map(i64::from));
-        ids.push(120007);
+        ids.push(if large { 127962 } else { 120007 });
         let mut cache: Vec<(String, DynValue)> = Vec::with_capacity(64);
         for layer in 0..32 {
             for kind in ["key", "value"] {
-                cache.push((
-                    format!("{layer}.{kind}"),
-                    Tensor::from_array(([1, 4, 0, 128], Vec::<f32>::new()))?.into_dyn(),
-                ));
+                let empty = if large {
+                    Tensor::from_array(([1, 8, 0, 128], Vec::<half::f16>::new()))?.into_dyn()
+                } else {
+                    Tensor::from_array(([1, 4, 0, 128], Vec::<f32>::new()))?.into_dyn()
+                };
+                cache.push((format!("{layer}.{kind}"), empty));
             }
         }
         let mut tokens = Vec::<u32>::new();
@@ -373,17 +389,16 @@ impl Hy {
                 args.push((format!("past_key_values.{name}"), v.into()));
             }
             let mut output = self.decoder.run(args)?;
-            let (shape, logits) = output["logits"].try_extract_tensor::<f32>()?;
-            let row = &logits[logits.len() - shape[2] as usize..];
-            let mut token = 120020;
-            let mut best = f32::NEG_INFINITY;
-            for (i, &v) in row.iter().enumerate() {
-                if v > best {
-                    best = v;
-                    token = i as u32;
-                }
-            }
-            if matches!(token, 120020 | 120001 | 120008) {
+            let token = if large {
+                let (shape, logits) = output["logits"].try_extract_tensor::<half::f16>()?;
+                max_token(&logits[logits.len() - shape[2] as usize..])?
+            } else {
+                let (shape, logits) = output["logits"].try_extract_tensor::<f32>()?;
+                max_token(&logits[logits.len() - shape[2] as usize..])?
+            };
+            if (large && matches!(token, 127960 | 127967 | 127957))
+                || (!large && matches!(token, 120020 | 120001 | 120008))
+            {
                 return Ok(self.tokenizer.decode(&tokens, true)?);
             }
             tokens.push(token);
@@ -402,12 +417,24 @@ impl Hy {
 #[test]
 #[ignore = "Requires Hy-MT3 files"]
 fn hy_translation() {
+    verify_hy(Mt::Hy)
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "Requires Hy-MT3 7B files"]
+fn hy7_translation() {
+    verify_hy(Mt::Hy7)
+}
+
+#[cfg(test)]
+fn verify_hy(id: Mt) {
     use super::{TranslationProvider, TranslationSettings, translate::translate_text};
     let mut cfg = TranslationSettings {
         provider: TranslationProvider::Local,
         ..Default::default()
     };
-    cfg.local.mt = Mt::Hy;
+    cfg.local.mt = id;
     for (src, dst, text, expected) in [
         ("en", "tr", "Where is the train station?", "tren"),
         ("ru", "tr", "Я люблю музыку.", "müz"),

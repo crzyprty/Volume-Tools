@@ -315,7 +315,17 @@ fn synthesize(
     if local.is_none_or(|voice| voice.archive().is_none()) {
         offline::release();
     }
-    let (pcm, rate, channels) = if let Some(voice) = local.filter(|v| v.archive().is_some()) {
+    if !local.is_some_and(|voice| voice.pokka()) {
+        super::pokka::release();
+    }
+    let (pcm, rate, channels) = if let Some(voice) = local.filter(|v| v.pokka()) {
+        voice_model::release();
+        let samples = super::pokka::render(voice, locale, text, male, &cancelled)?;
+        let pcm = if rate == 100 { samples } else {
+            speech::wsola_time_scale(&samples, 24000, 1, rate as f32 / 100.)
+        };
+        (pcm, 24000, 1)
+    } else if let Some(voice) = local.filter(|v| v.archive().is_some()) {
         voice_model::release();
         if cancelled() {
             return Err("Stopped".into());

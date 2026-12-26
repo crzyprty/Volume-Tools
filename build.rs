@@ -29,8 +29,8 @@ fn main() {
         internal_name: "VolumeTools",
         original_filename: "VolumeTools.exe",
         product_name: "Volume Tools",
-        version_quad: [1, 3, 16, 0],
-        version_text: "1.3.16.0",
+        version_quad: [1, 3, 17, 0],
+        version_text: "1.3.17.0",
         assembly_name: "VolumeTools.App",
         require_admin: false,
     };

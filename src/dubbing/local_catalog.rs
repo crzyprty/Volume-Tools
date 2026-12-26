@@ -5,7 +5,7 @@ pub(super) struct Pair {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mt {
- #[default] M2M, Hy,
+ #[default] M2M, Hy, Hy7,
  OpusArEn,
  OpusCsEn,
  OpusDeEn,
@@ -37,6 +37,7 @@ pub enum Mt {
 impl Mt {
  pub const MENU:&'static [(Self,&'static str,&'static str)]=&[
     (Self::M2M,"M2M100","640 MB · Multilingual · CPU"),
+    (Self::Hy7,"Hy-MT3 7B","4.31 GB · Multilingual · CPU Q4/F16"),
     (Self::Hy,"Hy-MT3 1.8B","1.26 GB · Multilingual · CPU INT4"),
     (Self::OpusArEn,"OPUS AR → EN","118 MB · Only AR → EN · CPU INT8"),
     (Self::OpusCsEn,"OPUS CS → EN","117 MB · Only CS → EN · CPU INT8"),
@@ -67,7 +68,7 @@ impl Mt {
     (Self::OpusZhEn,"OPUS ZH → EN","119 MB · Only ZH → EN · CPU INT8"),
 ];pub(super) fn pair(self)->Option<&'static Pair> {
  match self {
-    Self::M2M|Self::Hy=>None,
+    Self::M2M|Self::Hy|Self::Hy7=>None,
     Self::OpusArEn=>Some(&Pair{source:"ar",target:"en",start:62833,folder:"opus-ar-en",files:&[
     Model {name:"decoder_model_merged_quantized.onnx", bytes:59094632, sha256:"cdb25ae736afe9d48035b0ea311ab4b25f315810fab7f3c6f6cb0d8d87af35fa", url:"https://huggingface.co/Xenova/opus-mt-ar-en/resolve/09c7556866400dcc53562ba8d7035119e7d9a2c1/onnx/decoder_model_merged_quantized.onnx"},
     Model {name:"encoder_model_quantized.onnx", bytes:51790238, sha256:"d9b0d612acff86cf87634b49bda566d1ef39b312837de549786ea18fecefc708", url:"https://huggingface.co/Xenova/opus-mt-ar-en/resolve/09c7556866400dcc53562ba8d7035119e7d9a2c1/onnx/encoder_model_quantized.onnx"},
@@ -206,7 +207,7 @@ impl Mt {
  }
  }
  fn pack(self)->(&'static str,&'static [Model]){
-    match self { Self::M2M=>(MT_DIR,&MT),Self::Hy=>(HY_DIR,&HY),other=>{let p=other.pair().unwrap();(p.folder,p.files)}}
+    match self { Self::M2M=>(MT_DIR,&MT),Self::Hy=>(HY_DIR,&HY),Self::Hy7=>("hy7",HY7),other=>{let p=other.pair().unwrap();(p.folder,p.files)}}
  }
 }
 const SUPER2:&[Model]=&[

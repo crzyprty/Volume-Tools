@@ -2,6 +2,25 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 26 Aralık 2026 · 1.3.17 kaynaklar, yerel çeviri ve seslendirme
+
+**Başlangıç** — git fetch origin, status ve log ile 63d4268 doğrulandı. Önceki Windows denetimi 51920600542 başarılı. Daha önceki yerel Mixkit değişikliği, günlük ve konsol kayıtları korundu. Kurulum çalışma kopyasındaki Mixkit değişikliğini de içerir.
+
+**Duvar kâğıdı** — src/wallpaper.rs içindeki Static menüsünde tam on çevrim içi kaynak var. Free Nature Stock yerine Wallhaven ilk sırada. Güvenli içerik ve en az 1920×1080 filtresi var. Eski ortak anahtar bu hizmete gönderilmiyor. Live sırası ve yerel dosyalar korundu. .agents/qa.ps1 prepare, scripts/prepare-ort.ps1, rust ve setup ile ara derleme tamamlandı. cargo test --locked --bin volume-tools public_wallpaper_providers_return_playable_media -- --ignored iki denemede de geçti.
+
+**Araştırma** — Hugging Face model kartları ve Open TTS Leaderboard v1.11.1 üzerinde sabit sesli MiniMax sonuçlarıyla 50 ses seçeneği incelendi. Veri deposuna doğrudan istek reddedildiği için yayımlanan tablo arayüzü kullanıldı. 33 adayın ölçümü, diğer 17 adayın kartları ve iki ses örneği yerel HTML raporunda. Chrome’da 10 ve 50 satır, filtreleme, ses uzunluğu ve mobil genişlik doğrulandı. Python ile ayrı test klasöründe sherpa-onnx 2.0.4 ve pokka-tts 1.0.5 kuruldu. İlk tokenizers sürümü uyumsuzdu, 0.23.3 ile denendi. Kokoro sözlükte sözcük atladı. Kitten ve Kokoro için fonem girişi düzeltildi. Nabra giriş hazırlığı başarısız oldu, hız puanı verilmedi. Pokka Mini Fransızca tekrar ve Pokka Almanca son ses denemeleri kısa tek cümlelerde uzun sessizlik kontrolüne yol açtı.
+
+**Uygulama** — src/main.rs, src/dubbing.rs ve src/dubbing altındaki models, local, local_catalog, model_assets, pipeline, speech, translate, tests, pokka ve pokka_assets güncellendi. Provider on hizmet, Speech yirmi, Translate ve Voice onar seçenek. Auto çevrim içi servisi kaldırıldı. Eski Auto kayıtları Local kullanıyor. Google Cloud Translation ve Google AI Studio anahtarları ayrı. Whisper Large ailesindeki altı dosyanın model kimlikleri, boyutları ve SHA-256 kayıtları sabit Hugging Face sürümüyle karşılaştırıldı. Hy-MT3 7B yarım duyarlıklı ONNX önbelleğiyle destekleniyor. Pokka ve Mini için Rust CPU motoru ve doğrulanan paketler eklendi. Yerel Japonca okuma desteği olmadan sırasıyla 24 ve 14 dil sunuluyor. Paketler seçimle hazırlanıyor. İki Cargo paketi, kilitler, build.rs, Inno sürümü, README, yardım ve gizlilik sayfaları ile qa/web/help.spec.js güncellendi.
+
+**Denemeler** — cargo test --locked --bin volume-tools ile hy7_translation, exercise_quick_translations ve pokka_native_speech ayrı --ignored çalıştırmalarında geçti. On çeviri seçeneği gerçek modelle sınandı. Son ses testinde İngilizce, Almanca, Fransızca ve Türkçe için yedi kombinasyon doğrulandı. Kısa Fransızca ve Almanca örneklerindeki uzamalar giderildi. Son .agents/qa.ps1 rust toplamı 497 geçti, 68 atlandı. window_fit ilk tekrarda çalışan ses testi yüzünden dosya kilidine takıldı, ayrı tekrarda 3/3 geçti. npm ci --ignore-scripts ve .agents/qa.ps1 web ile Chrome 6/6 geçti. Ücretli servisler yapay yanıtlarla denendi. Canlı mikrofon, tüm dil çiftleri ve tüm sesler denenmedi.
+
+**Paket** — Son .agents/qa.ps1 setup ve scripts/build-setup.cmd geçti. Kullanılmayan kod ve bağlayıcı uyarıları var. DSP ve RAW sınamaları geçti. Get-AuthenticodeSignature ve Get-FileHash ile 1.3.17.0 doğrulandı. Test için indirilen geçici büyük model ağırlıkları temizlendi.
+
+- VolumeTools-Setup.exe imzasız, SHA-256 F77CA464B0B05B7F4CA8C3FFE23C475CC02BE5D5D8A925DA4BEBBE31F5C1D60D
+- VolumeTools-Setup-Test.exe yerel test imzası geçerli, SHA-256 63ECF82371B526ECB008FAE38415CE72EA662DDE705A718113633C2B46865572
+
+**Sonraki adım** — git diff --cached --check sonrası push, fetch ve uzak ağaç kontrolü. Windows Actions sonucunu izleyin. Doğal uzun duraklar ve gerçek cihazda dublaj gecikmesi ayrıca sınanmalı.
+
 ## 26 Aralık 2026 · 1.3.16 Speech, sağ tıkla yapıştırma ve tüm duvar kâğıdı katalogları
 
 **Kapsam** — git fetch origin, status ve log ile 195f6e0 tabanı doğrulandı. Önceki Windows denetimi 51916979770 başarılı. Yerel Mixkit değişiklikleri korundu. src/main.rs, src/dubbing altındaki models, whisper_catalog, offline_catalog, offline, qwen ve recognition dosyaları güncellendi. Speech listesine Qwen3-ASR 1.7B, Omnilingual 1B v2, Cohere Transcribe, Parakeet TDT v3 ile altı çok dilli Whisper seçeneği eklendi. Kalite öncelikli modeller üstte, daha hafif seçenekler altta. Eski kayıtlar ve olağan indirme listesi korundu. On ek seçenek Save ve Update ile hazırlanıyor. URL, uç nokta, API anahtarı ve model kimliği alanlarında Paste ortak menüye bağlandı. README, yardım ve gizlilik sayfaları, qa/web/help.spec.js ile iki Cargo paketi, kilitler, build.rs ve Inno sürümü güncellendi.

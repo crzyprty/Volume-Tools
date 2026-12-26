@@ -253,7 +253,7 @@
             <h3 class="card-title">2.1 Speech Recognition &amp; Voice Activity Detection (Local on Device)</h3>
             <div class="card-body">
                 <p>Audio captured for Live Dubbing (using Windows Process Loopback or your configured playback route) is processed locally by <strong>Silero VAD</strong> and <strong>Qwen3-ASR, whisper.cpp or sherpa-onnx</strong> directly on your CPU or compatible GPU. Volume Tools does not upload your live system audio stream to any developer server for transcription.</p>
-                <p>Update checks the standard models and your saved selection, even when Dubbing is off. The ten additional Speech models download when selected and saved. The standard set downloads about 6.8 GB from Hugging Face and GitHub. Piper voices also download a verified 62 MB command-line tool from GitHub during model setup. It converts text to speech sounds locally. After upgrading, save your Piper selection once to prepare it. Unpacking, legacy models and speech recognition fallbacks may require more space. Turn Update off to pause downloads.</p>
+                <p>Update checks the standard models and your saved selection, even when Dubbing is off. Save with Update enabled to download optional models such as Whisper Large, Hy-MT3 7B (4.31 GB), Pokka (497 MB) or Pokka Mini (162 MB). The native Pokka voices support 24 and 14 languages respectively. Japanese requires a separate reading engine and is unavailable for these two voices. The default local set downloads about 6.1 GB from Hugging Face and GitHub. Piper voices also download a verified 62 MB command-line tool from GitHub during model setup. It converts text to speech sounds locally. After upgrading, save your Piper selection once to prepare it. Unpacking, legacy models and speech recognition fallbacks may require more space. Turn Update off to pause downloads.</p>
             </div>
         </section>
 
@@ -263,9 +263,8 @@
                 <p>Once speech is recognized locally as text, translation and speech output behave according to the provider and voice settings you select:</p>
                 <ul>
                     <li><strong>Local</strong> &mdash; In Display &amp; Dubbing, select Local and choose a speech recognizer, a translation model and a voice. Save checks language compatibility. For English to Turkish try Moonshine Tiny, M2M100 and Fahrettin. The installer includes the CPU runtime and Silero VAD. Models are stored in <code>%LOCALAPPDATA%\Volume Tools\models</code>. Local processes speech and text on your PC. If a model is missing, the app reports the problem and keeps the selected provider.</li>
-                    <li><strong>Model menus</strong> &mdash; Provider has ten options. Local offers 20 Speech models and ten choices each for Translate and Voice. Earlier saved choices stay active until you replace them. OPUS packages work in the indicated direction only.</li>
+                    <li><strong>Model menus</strong> &mdash; Provider has ten options. Local offers 20 Speech models and ten choices each for Translate and Voice. Local is the default and replaces the previous automatic online service. Saved model selections remain available. OPUS packages work in the indicated direction only.</li>
                     <li><strong>3D Custom Studio</strong> &mdash; Check effects compares two seconds of Windows playback in memory. Audio is discarded after analysis. Output reads the current format. Object test plays a quiet two-second moving tone. Windows Spatial Audio for dubbed speech is optional and falls back to regular playback if the object stream cannot open.</li>
-                    <li><strong>Auto (online) translation:</strong> Sends only the recognized sentence text and language codes to the built-in public translation endpoints (Google Translate web endpoint / MyMemory). Raw audio is never transmitted.</li>
                     <li><strong>Bring-Your-Own-Key (BYOK) Translation Providers:</strong> If you choose Google Cloud Translation, Google AI Studio (Gemini), DeepL, Microsoft Translator, OpenAI, Groq, Mistral, DeepSeek, or a Custom OpenAI-compatible URL, only the recognized sentence text and prompt context are sent directly from your PC to the configured provider endpoint using your stored API key.</li>
                     <li><strong>Model List Discovery:</strong> For chat/LLM translation providers that support dynamic model selection, Volume Tools queries the provider's model listing endpoint using your saved key when opening/refreshing Settings so valid models can be displayed.</li>
                     <li><strong>Voice Synthesis (TTS) for online providers:</strong> Volume Tools first attempts matching installed Windows voices. When unavailable for the requested target language or gender, it may connect directly to Microsoft Edge online neural speech (<code>speech.platform.bing.com</code>), StreamElements studio voices, or public TTS endpoints to synthesize the translated sentence, or apply local WSOLA pitch shaping on installed local voices as an offline fallback.</li>
@@ -280,7 +279,6 @@
                     <li>Groq: <a href="https://console.groq.com/docs/your-data">https://console.groq.com/docs/your-data</a></li>
                     <li>Mistral AI: <a href="https://legal.mistral.ai/terms/privacy-policy/">https://legal.mistral.ai/terms/privacy-policy/</a></li>
                     <li>DeepSeek: <a href="https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html">https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html</a></li>
-                    <li>MyMemory: <a href="https://mymemory.translated.net/doc/spec.php">https://mymemory.translated.net/doc/spec.php</a></li>
                     <li>Hugging Face: <a href="https://huggingface.co/privacy">https://huggingface.co/privacy</a></li>
                 </ul>
             </div>
@@ -442,7 +440,7 @@
             <div class="card-body">
                 <ul>
                     <li><strong>General Settings:</strong> Enable/disable <em>Start with Windows</em>, toggle <em>Automatic Updates</em> (Standalone build), and turn <em>Hardware Volume Hotkeys</em> on or off.</li>
-                    <li><strong>Display &amp; Dubbing Settings:</strong> Choose independent presets among 50 curated color transforms (Vivid, Cinema, Reading/E-Ink, Warm Eye Care, OLED Dehaze, etc.) for <strong>Normal</strong> and <strong>OLED</strong> displays, set the maximum intensity slider limit (up to <code>900%</code>), configure Live Dubbing <strong>Translation Service</strong> (Local/Auto or BYOK API keys &amp; models), and set Speech Masking %.</li>
+                    <li><strong>Display &amp; Dubbing Settings:</strong> Choose independent presets among 50 curated color transforms (Vivid, Cinema, Reading/E-Ink, Warm Eye Care, OLED Dehaze, etc.) for <strong>Normal</strong> and <strong>OLED</strong> displays, set the maximum intensity slider limit (up to <code>900%</code>), configure Live Dubbing <strong>Translation Service</strong> (Local or BYOK API keys &amp; models), and set Speech Masking %.</li>
                     <li><strong>Wallpaper Settings:</strong> Configure separate categories, sources, custom URLs, local file/folder playlists, slideshow intervals (<code>Time</code>), and live video audio levels (<code>Volume</code>) independently for <strong>Live Video</strong> and <strong>4K Static</strong> wallpaper modes.</li>
                     <li><strong>Direct Drive &amp; Audio Engine Diagnostics:</strong> Displays live virtual-to-physical endpoint sample rate (e.g., <code>48000 Hz</code>), channel layout (<code>8ch -> 2ch</code>), output peak level, and driver installation status.</li>
                 </ul>
@@ -457,7 +455,7 @@
                 <ul>
                     <li><strong>No system audio</strong> — Check the Amp panel and Windows Device Manager. Code 52 means Windows blocked the driver signature. Use a physical output for normal playback while waiting for a signed driver. Reset cannot resolve a signature error.</li>
                     <li><strong>Output mode</strong> — Shared WASAPI is tried first by default. RAW can be requested explicitly or used as a fallback if supported. Check the active mode in the Amp panel.</li>
-                    <li><strong>Speech models:</strong> Setup includes Silero VAD. Update downloads and verifies the listed models from Hugging Face and GitHub. See Settings for progress. Auto (online) requires internet access for translation.</li>
+                    <li><strong>Speech models:</strong> Setup includes Silero VAD. Update downloads and verifies the listed models from Hugging Face and GitHub. See Settings for progress. Local translation works offline once the selected packages are ready.</li>
                     <li><strong>Need Help or Found a Bug?</strong> Contact the developer directly with your Windows version and any details from <code>%PROGRAMDATA%\Volume Tools\engine_log.txt</code>:</li>
                 </ul>
                 <a class="email-link" href="mailto:cryzprty@outlook.com">cryzprty@outlook.com</a>

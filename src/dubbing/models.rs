@@ -17,6 +17,8 @@ struct Model {
     sha256: &'static str,
 }
 
+include!("pokka_assets.rs");
+
 const WHISPER: Model = Model {
     name: "ggml-large-v3-turbo-q5_0.bin",
     url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin?download=true",
@@ -99,6 +101,8 @@ include!("local_catalog.rs");
 pub enum Voice {
     #[default]
     Windows,
+    Pokka,
+    PokkaMini,
     Supertonic,
     F1,
     F2,
@@ -137,6 +141,9 @@ impl Asr {
         Self::Cohere,
         Self::LargeV3Turbo,
         Self::LargeV2,
+        Self::LargeV3Q5,
+        Self::LargeV2Q5,
+        Self::Turbo,
         Self::OmniLarge,
         Self::Medium,
         Self::Qwen,
@@ -148,41 +155,37 @@ impl Asr {
         Self::Sense,
         Self::FastConformer,
         Self::Dolphin,
-        Self::Zipformer,
-        Self::Citrinet,
-        Self::Parakeet,
         Self::Moonshine,
     ];
 
-    // Keep automatic prefetch at its original size. Additional models are opt-in.
-    const PREFETCH: [Self; 9] = [
+    // Keep large multilingual downloads opt-in.
+    const PREFETCH: [Self; 6] = [
         Self::Small,
         Self::Omni,
         Self::Sense,
         Self::Moonshine,
-        Self::Parakeet,
         Self::FastConformer,
-        Self::Zipformer,
         Self::Dolphin,
-        Self::Citrinet,
     ];
 }
 impl Mt {
     pub const PICKS: [Self; 10] = [
-        Self::M2M,
+        Self::Hy7,
         Self::Hy,
-        Self::OpusTrEn,
-        Self::OpusEnDe,
-        Self::OpusEnCs,
+        Self::M2M,
+        Self::OpusEnZh,
+        Self::OpusZhEn,
         Self::OpusEnEs,
-        Self::OpusEnFi,
         Self::OpusEnFr,
-        Self::OpusEnRu,
-        Self::OpusEnIt,
+        Self::OpusEnDe,
+        Self::OpusEnAr,
+        Self::OpusTrEn,
     ];
 }
 impl Voice {
     pub const MENU: &'static [(Self, &'static str, &'static str)] = &[
+        (Self::Pokka, "Pokka", "497 MB · 24 languages · CPU Q8"),
+        (Self::PokkaMini, "Pokka Mini", "162 MB · 14 languages · CPU Q8"),
         (Self::Dfki, DFKI.label, DFKI.details),
         (Self::Fahrettin, FAHRETTIN.label, FAHRETTIN.details),
         (Self::Fettah, FETTAH.label, FETTAH.details),
@@ -304,17 +307,29 @@ impl Voice {
     ];
 
     pub const PICKS: [Self; 10] = [
+        Self::Pokka,
         Self::Supertonic,
+        Self::PokkaMini,
         Self::Windows,
-        Self::Dfki,
         Self::Fahrettin,
-        Self::Fettah,
         Self::Lessac,
         Self::Thorsten,
         Self::Siwis,
         Self::Davefx,
         Self::Irina,
     ];
+
+    pub(super) fn pokka(self) -> bool {
+        matches!(self, Self::Pokka | Self::PokkaMini)
+    }
+
+    fn pokka_pack(self) -> Option<(&'static str, &'static [Model])> {
+        match self {
+            Self::Pokka => Some(("pokka-q8", POKKA)),
+            Self::PokkaMini => Some(("pokka-mini-q8", POKKA_MINI)),
+            _ => None,
+        }
+    }
 
     pub(super) fn v2(self) -> bool {
         self.style(false).is_some_and(|v| v >= 10)
@@ -323,6 +338,7 @@ impl Voice {
     pub(super) fn style(self, male: bool) -> Option<usize> {
         match self {
             Self::Windows
+            | Self::Pokka | Self::PokkaMini
             | Self::Dfki
             | Self::Fahrettin
             | Self::Fettah
@@ -427,6 +443,9 @@ impl Choices {
                 ));
             }
         }
+        if self.voice.pokka() {
+            super::pokka::validate(self.voice, target)?;
+        }
         if let Some(pack) = self.voice.archive()
             && !pack.supports(target)
         {
@@ -464,9 +483,8 @@ fn selected() -> Option<Choices> {
     let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
         .open_subkey(r"Software\Volume Tools")
         .ok()?;
-    let provider: String = key.get_value(super::TRANSLATION_PROVIDER_VALUE).ok()?;
-    provider
-        .eq_ignore_ascii_case("local")
+    let provider: String = key.get_value(super::TRANSLATION_PROVIDER_VALUE).unwrap_or_default();
+    (super::TranslationProvider::from_registry(&provider) == super::TranslationProvider::Local)
         .then(|| Choices::read(&key))
 }
 pub(super) fn preferred_source() -> Option<String> {
@@ -521,7 +539,15 @@ fn sync_pack(name: &str, files: &[Model]) -> Result<(), String> {
     }
     Ok(())
 }
+pub(super) fn pokka_dir(voice: Voice) -> Result<PathBuf, String> {
+    let (dir, files) = voice.pokka_pack().ok_or("Not a Pokka voice")?;
+    pack_ready(dir, files)
+}
+
 fn sync_voice(voice: Voice) -> Result<(), String> {
+    if let Some((dir, files)) = voice.pokka_pack() {
+        return sync_pack(dir, files);
+    }
     if let Some(pack) = voice.archive() {
         pack.install()?;
         phonemizer::install(&pack.base()?)?;
@@ -739,6 +765,10 @@ fn device() -> (bool, &'static Model) {
     })
 }
 fn cache_dir() -> Result<PathBuf, String> {
+    #[cfg(test)]
+    if let Some(root) = std::env::var_os("VT_TEST_DUBBING_DIR") {
+        return Ok(PathBuf::from(root));
+    }
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .map(|p| p.join("Volume Tools/models"))
@@ -759,6 +789,9 @@ fn label(model: &Model) -> &'static str {
     if model.name.ends_with(".tar.bz2") {
         return model.name.trim_end_matches(".tar.bz2");
     }
+    if model.url.contains("/bgub/pokka/") {
+        return if model.url.contains("/pokka-mini-q8/") { "Pokka Mini" } else { "Pokka" };
+    }
     if model.url.contains("/opus-mt-") {
         return "OPUS";
     }
@@ -767,6 +800,9 @@ fn label(model: &Model) -> &'static str {
     }
     if MT.iter().any(|m| m.sha256 == model.sha256) {
         return "M2M100";
+    }
+    if HY7.iter().any(|m| m.sha256 == model.sha256) {
+        return "Hy-MT3 7B";
     }
     if HY.iter().any(|m| m.sha256 == model.sha256) {
         return "Hy-MT3";
@@ -907,11 +943,11 @@ pub fn sync_all() -> Result<(PathBuf, PathBuf), String> {
     attempt(&|| sync_pack(name, files))?;
     attempt(&|| sync_voice(choices.voice))?;
     attempt(&|| sync_pack(QDIR, &QWEN))?;
-    for mt in Mt::PICKS.into_iter().filter(|m| *m != choices.mt) {
+    for mt in Mt::PICKS.into_iter().filter(|m| *m != choices.mt && *m != Mt::Hy7) {
         let (name, files) = mt.pack();
         attempt(&|| sync_pack(name, files))?;
     }
-    for voice in Voice::PICKS.into_iter().filter(|v| *v != choices.voice) {
+    for voice in Voice::PICKS.into_iter().filter(|v| !v.pokka() && *v != choices.voice) {
         attempt(&|| sync_voice(voice))?;
     }
     for asr in Asr::PREFETCH {
@@ -945,6 +981,9 @@ fn ensure_cached(
     let path = cache.join(model.name);
     if model.matches(&path) {
         return Ok(path);
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     model.download(cache, &path).map_err(|error| {
         format!(
@@ -1154,6 +1193,10 @@ mod tests {
         assert!(Voice::PICKS.contains(&Voice::Supertonic));
         assert!(Voice::PICKS.contains(&Voice::Windows));
         assert_eq!(Asr::PICKS.len(), 20);
+        for id in [Asr::LargeV3, Asr::LargeV3Turbo, Asr::LargeV2, Asr::LargeV3Q5, Asr::LargeV2Q5, Asr::Turbo] {
+            assert!(Asr::PICKS.contains(&id));
+            assert_eq!(serde_json::from_str::<Asr>(&serde_json::to_string(&id).unwrap()).unwrap(), id);
+        }
         assert_eq!(Asr::PICKS[0], Asr::QwenLarge);
         assert!(Asr::PREFETCH.iter().all(|id| Asr::PICKS.contains(id)));
         for id in Asr::PICKS {
@@ -1176,7 +1219,14 @@ mod tests {
             assert!(hashes.insert(p.download.sha256));
             assert!(p.download.url.ends_with(p.download.name));
         }
-        assert_eq!(hashes.len(), 19);
+        assert_eq!(hashes.len(), 14);
+        assert_eq!(Voice::PICKS.len(), 10);
+        assert_eq!(Voice::PICKS.iter().filter(|v| v.pokka()).count(), 2);
+        for files in [POKKA, POKKA_MINI] {
+            assert!(files.iter().any(|m| m.name == "voices/ATTRIBUTION.md"));
+            assert!(files.iter().all(|m| m.bytes > 0 && m.sha256.len() == 64
+                && m.url.ends_with(m.name) && !m.name.contains("..")));
+        }
     }
 
     #[test]
@@ -1211,7 +1261,7 @@ mod tests {
         sync_pack(VOICE_DIR, &SUPER).unwrap();
         sync_pack(QDIR, &QWEN).unwrap();
         sync_pack(QDIR_LARGE, &QWEN_LARGE).unwrap();
-        for voice in Voice::PICKS.into_iter().filter(|v| v.archive().is_some()) {
+        for voice in Voice::PICKS.into_iter().filter(|v| v.archive().is_some() || v.pokka()) {
             sync_voice(voice).unwrap();
         }
         assert!(failures.is_empty(), "{failures:?}");
@@ -1237,7 +1287,7 @@ mod tests {
         assert_eq!(legacy, Choices::default());
         for &(asr, _, _) in &Asr::MENU[1..] {
             for &(mt, _, _) in Mt::MENU {
-                for voice in [Voice::Windows, Voice::Supertonic] {
+                for voice in Voice::PICKS {
                     let c = Choices { asr, mt, voice };
                     let raw = serde_json::to_string(&c).unwrap();
                     assert_eq!(serde_json::from_str::<Choices>(&raw).unwrap(), c);

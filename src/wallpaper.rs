@@ -228,22 +228,18 @@ fn legacy_hubble_id(live: bool) -> u32 {
 }
 
 pub fn wallpaper_menu(live: bool) -> impl Iterator<Item = WallpaperProviderChoice> {
+    // Keep the menu independent of legacy sources and catalog file order.
     let ids = if live {
-        [115, 110, 100, 113, 104, 109, 105, 101, 106]
+        [115, 110, 100, WIKIMEDIA_PROVIDER, 113, 104, 109, 105, 101, 106]
     } else {
-        [122, 109, 116, 123, 119, 100, 107, 101, 104]
+        [0, 122, 101, 100, 104, WIKIMEDIA_PROVIDER, 109, 107, 123, 119]
     };
-    // Keep the existing provider order and default in each mode.
-    wallpaper_provider_choices(live)
-        .iter()
-        .copied()
-        .filter_map(move |choice| {
-            if choice.id() == legacy_hubble_id(live) {
-                Some(WallpaperProviderChoice::Automatic(WIKIMEDIA_PROVIDER))
-            } else {
-                ids.contains(&choice.id()).then_some(choice)
-            }
-        })
+    ids.into_iter().filter_map(move |id| {
+        wallpaper_provider_choices(live)
+            .iter()
+            .copied()
+            .find(|choice| choice.id() == id)
+    })
 }
 
 fn initial_provider(live: bool, saved: u32) -> u32 {
@@ -777,6 +773,7 @@ fn find_from_wallhaven(
             .query("topRange", range)
             .query("categories", categories)
             .query("purity", "100")
+            .query("atleast", "1920x1080")
             .query("page", &page.to_string())
             .set("User-Agent", get_wikimedia_user_agent())
             .timeout(Duration::from_secs(10));
@@ -3028,7 +3025,8 @@ impl WallpaperController {
                             let api_key = if prov == 1 {
                                 pixabay_key.as_deref().unwrap_or(&legacy_api_key)
                             } else {
-                                &legacy_api_key
+                                // Public Wallhaven searches never need the old shared key.
+                                ""
                             };
                             let from_platform =
                                 preferred_image_url.is_none() && cat != 1 && prov != LOCAL_PROVIDER;
@@ -9265,6 +9263,19 @@ mod tests {
     }
 
     #[test]
+    fn static_menu_only_lists_the_ten_curated_online_sources() {
+        let names: Vec<_> = wallpaper_menu(false).map(|choice| choice.label(false)).collect();
+        assert_eq!(names, [
+            "Wallhaven", "Backiee", "Unsplash", "Pexels", "WallpapersWide",
+            "Wikimedia", "Basic Apple Guy", "Simple Desktops",
+            "National Park Service", "NSF NOIRLab",
+        ]);
+        assert_eq!(initial_provider(false, 116), 0);
+        assert_eq!(initial_provider(false, LOCAL_PROVIDER), LOCAL_PROVIDER);
+        assert_eq!(initial_provider(false, 101), 101);
+    }
+
+    #[test]
     fn wallpaper_menus_offer_ten_providers_including_wikimedia() {
         for live in [true, false] {
             let mut ids = HashSet::new();
@@ -9275,7 +9286,7 @@ mod tests {
                 if let WallpaperProviderChoice::Catalog(source) = choice {
                     assert!(source.assets.len() >= 3);
                 } else {
-                    assert_eq!(choice.label(live), "Wikimedia");
+                    assert!(choice.id() == WIKIMEDIA_PROVIDER || (!live && choice.id() == 0));
                 }
             }
             assert_eq!(ids.len(), 10);

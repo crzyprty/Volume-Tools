@@ -659,6 +659,7 @@ fn render_dubbing_settings_body(
             return;
         }
         let (key, label) = match settings.provider {
+            Provider::Google => (&mut settings.google_cloud_key, "API key"),
             Provider::AiStudio => (&mut settings.gemini_api_key, "API key"),
             Provider::DeepL => (&mut settings.deepl_api_key, "API key"),
             Provider::Microsoft => (&mut settings.microsoft_api_key, "API key"),
@@ -710,7 +711,7 @@ fn render_dubbing_settings_body(
                 });
                 model(right, request, &mut settings.custom_model, "Enter endpoint to list models");
             }
-            Provider::Google => settings.provider = Provider::Auto,
+            Provider::Google => { caption(left, "Cloud Translation Basic (v2)"); }
             provider => {
                 if let Some(chat) = settings.chat_settings_mut(provider) {
                     let key = chat.api_key.trim();
