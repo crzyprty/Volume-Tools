@@ -2,6 +2,26 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+
+## 26 Aralık 2026 · 1.3.23 Clean çıkış, aygıt biçimi ve rota sürekliliği
+
+**Başlangıç ve amaç** — Güncel `main` üzerine Dolby Atmos ile tarafsız karşılaştırmayı ve yüksek ses isteğinin dahili, USB, kablolu ve Bluetooth çıkışlarında daha tutarlı davranmasını ele aldım. Yeni geliştirme 1.3.23 olarak paketlendi. Önceden var olan Mixkit duvar kâğıdı değişikliği korunuyor.
+
+**Değişen alanlar** — `crates/volume-tools-router/src/{lib,live,master,meter,outputs,spatial,device_format}.rs` içinde Clean/RAW modu, bağlı ileri-bakış koruması, 12 kanal yatağı, yükseklik geçişi, paket kenarı köprüsü, stereo konuşma maskesi, aygıt formatı sorgusu ve ölçer nesil sınırı güncellendi. `src/{engine_control,main,listening_panel}.rs` Clean anahtarını, etkin aygıt ve biçim görünümünü, true-peak geçmişini ve 3D oda kapalı durumunu gösteriyor. Sürüm dosyaları Cargo kilitleri, `build.rs`, ASR paketi ve Inno Setup ile 1.3.23'e yükseltildi.
+
+**Biçim ve ses politikası** — Yeni profillerde Clean açık. Clean yalnız gerektiğinde bağlı kazanç azaltımı yapıyor ve kısa ileri-bakış gecikmesi ekliyor. RAW açıkça seçilebiliyor ve taşma yapabilir. 24-bit/48 kHz zorla seçilmedi. Windows `PKEY_AudioEngine_DeviceFormat` ile aygıtın bildirdiği biçim okunuyor, DSP 32-bit float çalışıyor. Bluetooth HFP'nin 8/16 kHz'e geçebileceği yardım ve raporda açıklandı.
+
+**Denemeler** — İlk tam workspace testinde `whisper-rs-sys` eski CMake üreticisi nedeniyle başarısız oldu. Yalnız `target/debug/build/whisper-rs-sys` oluşturma klasörü temizlenip test tekrarlandı. `cargo test --locked --workspace --no-fail-fast` başarıyla tamamlandı. Router hedefinde 108 test geçti, 5 test yok sayıldı. `git diff --check` içerik hatası vermedi. `cargo fmt --all -- --check` tüm geçmiş dosyalardaki biçim farkları nedeniyle temiz sonuç vermedi, bu işte ilgili kaynaklar derlenip test edildi ve geçmiş dosyalar topluca yeniden biçimlendirilmedi.
+
+**Belgeler ve web** — `README.md`, `assets/faq.html`, `assets/privacy.html`, `qa/web/help.spec.js` Clean/RAW, aygıt biçimi ve Bluetooth sınırlarıyla eşitlendi. Yeni tarafsız rapor `docs/dolby-atmos-karsilastirma-1.3.23.md` olarak yazıldı. `docs/console.md` QA komutlarıyla güncellendi. Web QA 6/6 geçti.
+
+**QA ve paket** — `.agents/qa.ps1 check` başarılı oldu. `.agents/qa.ps1 rust` 509 testi geçti, 71 testi atladı. İlk `.agents/qa.ps1 setup` Release CMake önbelleğindeki Ninja üreticisi nedeniyle 101 ile durdu. Yalnız `target/release/build/whisper-rs-sys` klasörü temizlendi ve tekrar başarılı oldu. DSP/RAW kontrolleri geçti. İki kurulum da 1.3.23 olarak üretildi.
+
+- `VolumeTools-Setup.exe` (NotSigned) SHA-256 `7C03696003978C45550401CD661AA4D6531935FC64D71DBBB74429C31CA1797C`
+- `VolumeTools-Setup-Test.exe` (yerel test imzası Valid) SHA-256 `F0CAFA326E24009C3B8D1EA4EA569E0CA1854C3FA99A6E4314ABB96567CFC236`
+
+**Sıradaki iş** — Kaynak, yeni rapor ve günlük birlikte commit edilip yetkili uzak depoya gönderilecek. Uzak ağaç, Actions durumu ve commit sonrası kurulum özetleri kontrol edilecek. Gerçek Bluetooth codec, 24-bit DAC ve uçtan uca ABX ölçümü bu çalışmanın dışında kaldı.
+
 ## 26 Aralık 2026 · 1.3.22 kısa replikler, yerel sesler ve duvar kâğıdı
 
 **Başlangıç** — git fetch origin, status, log ve Actions kontrolüyle edebd00 esas alındı. Önceki iş akışı bekliyordu. Önceden var olan Mixkit çalışması ve kayıtları commit dışında korundu, yerel kurulumda mevcut.

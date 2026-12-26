@@ -5,6 +5,15 @@ use volume_tools_router::{Listening, diagnostics, spatial};
 const KEYS: [&str; 2] = ["ListeningV1", "HeadphoneTrimV1"];
 type Check = fn() -> Result<String, String>;
 
+fn profile_status(requested: bool, running: bool, room: bool) -> &'static str {
+    match (requested, running, room) {
+        (false, _, _) => "3D off",
+        (true, false, _) => "Waiting for route",
+        (true, true, false) => "3D active · Room off",
+        (true, true, true) => "3D active",
+    }
+}
+
 pub struct Panel {
     settings: Listening,
     pending: Option<Receiver<Result<String, String>>>,
@@ -40,7 +49,7 @@ impl Panel {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, active: bool) {
+    pub fn show(&mut self, ui: &mut egui::Ui, requested: bool, active: bool, room: bool) {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Err(TryRecvError::Empty) => ui
@@ -66,13 +75,13 @@ impl Panel {
                     .color(GOLD_BRIGHT)
                     .size(10.),
             );
-            if !active || !volume_tools_router::route_running() {
-                ui.label(
-                    egui::RichText::new("3D route inactive")
-                        .size(10.)
-                        .color(MUTED),
-                );
-            }
+            let running = active && volume_tools_router::route_running();
+            ui.label(
+                egui::RichText::new(profile_status(requested, running, room))
+                    .size(10.)
+                    .color(MUTED),
+            )
+            .on_hover_text("Listening settings save automatically. Spatial dubbing uses a separate Windows audio stream.");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .button(egui::RichText::new("Reset profile").size(10.))
@@ -198,7 +207,7 @@ impl Panel {
         ui.add_space(4.);
         ui.columns(4, |cols| {
             let checks: [(&str,&str,Check);4]=[
-                ("Check effects","Compare 3D, EQ and Amp on two seconds of current system audio in memory. No recording is saved.",diagnostics::system_audio_check),
+                ("Check effects","Compare standard 3D, EQ and Amp settings in memory. This checks the effect of each preset, not your active profile. No recording is saved.",diagnostics::system_audio_check),
                 ("Output","Read speaker layout and Windows Spatial Audio support.",spatial::probe),
                 ("Object test","Play a quiet moving object for two seconds on the selected Windows spatial output.",spatial::demo),
                 ("DSP timing","Measure 10 ms blocks at 48 kHz. Excludes device and system latency.",diagnostics::benchmark),
@@ -213,4 +222,12 @@ impl Panel {
             ui.add(egui::Label::new(egui::RichText::new(&self.message).size(11.5)).wrap());
         }
     }
+}
+
+#[test]
+fn room_bypass_does_not_disable_the_listening_profile() {
+    assert_eq!(profile_status(true, true, false), "3D active · Room off");
+    assert_eq!(profile_status(true, true, true), "3D active");
+    assert_eq!(profile_status(true, false, false), "Waiting for route");
+    assert_eq!(profile_status(false, true, true), "3D off");
 }

@@ -163,3 +163,8 @@ Bu tabloyu `.agents/qa.ps1` günceller. `+local` işareti henüz commit edilmemi
 | 2026-12-26 10:06:24Z | edebd0047aa8+local | cargo test --workspace --locked --no-fail-fast | 101 | 32 |
 | 2026-12-26 10:07:53Z | edebd0047aa8+local | cargo test --workspace --locked --no-fail-fast | 0 | 36 |
 | 2026-12-26 10:07:45Z | edebd0047aa8+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 189 |
+| 2026-12-26 10:54:32Z | 2d655f83ae41+local | npm.cmd test | 0 | 42 |
+| 2026-12-26 10:55:20Z | 2d655f83ae41+local | cargo test --workspace --locked --no-fail-fast | 0 | 40 |
+| 2026-12-26 10:56:04Z | 2d655f83ae41+local | cmd.exe /d /c scripts\build-setup.cmd | 101 | 163 |
+| 2026-12-26 10:58:21Z | 2d655f83ae41+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 356 |
+| 2026-12-26 11:06:05Z | 2d655f83ae41+local | cargo check --workspace --locked | 0 | 140 |

@@ -15,6 +15,48 @@ pub struct Outputs {
     pub active: String,
     pub raw: bool,
     pub level: Option<Level>,
+    /// Format opened by the router. The endpoint mix below can differ.
+    pub active_mask: u32,
+    pub fallback: bool,
+    pub mix_rate: u32,
+    pub mix_bits: u16,
+    pub mix_float: bool,
+    pub device_format: Option<crate::DeviceFormat>,
+}
+
+// Captured once during negotiation. Never call the driver to refresh this
+// on the audio thread or infer hardware/codec resolution from the PCM mix.
+#[derive(Clone, Copy, Default)]
+pub(super) struct RouteFormat {
+    pub active_mask: u32,
+    pub fallback: bool,
+    pub mix_rate: u32,
+    pub mix_bits: u16,
+    pub mix_float: bool,
+}
+
+impl RouteFormat {
+    pub fn from_mix(mix: Option<&wasapi::WaveFormat>, active_mask: u32) -> Self {
+        let Some(mix) = mix else {
+            return Self { active_mask, ..Self::default() };
+        };
+        let bits = mix.get_bitspersample();
+        let kind = mix.get_subformat().ok();
+        let mix_bits = match (kind, mix.get_validbitspersample()) {
+            (None, _) => 0,
+            (_, valid) if valid > 0 && valid <= bits => valid,
+            _ => bits,
+        };
+        Self {
+            active_mask,
+            fallback: active_mask == crate::CHANNEL_MASK_STEREO
+                && (mix.get_nchannels() != 2
+                    || !matches!(mix.get_dwchannelmask(), 0 | crate::CHANNEL_MASK_STEREO)),
+            mix_rate: mix.get_samplespersec(),
+            mix_bits,
+            mix_float: kind == Some(wasapi::SampleType::Float),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -173,21 +215,33 @@ pub(super) fn publish(
     devices: &[(String, String)],
     refresh_level: bool,
     raw: bool,
+    format: RouteFormat,
 ) -> Option<String> {
-    let level = if refresh_level {
-        level_for(active).ok()
-    } else {
-        VIEW.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .filter(|old| !active.is_empty() && old.active == active)
-            .and_then(|old| old.level.clone())
-    };
+    // Cache even an unavailable property until this route reopens. Read
+    // device properties outside VIEW so a slow driver cannot stall the UI.
+    let previous = VIEW.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|old| !active.is_empty() && old.active == active)
+        .map(|old| (old.device_format, old.level.clone()));
+    let (device_format, mut level) = previous.unwrap_or_else(|| {
+        let format = if active.is_empty() { None } else { crate::device_format::read(active) };
+        (format, None)
+    });
+    if refresh_level {
+        level = level_for(active).ok();
+    }
     *VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some(Outputs {
         active: active.to_owned(),
         devices: devices.to_vec(),
         level,
         raw,
+        active_mask: format.active_mask,
+        fallback: format.fallback,
+        mix_rate: format.mix_rate,
+        mix_bits: format.mix_bits,
+        mix_float: format.mix_float,
+        device_format,
     });
     let requested = REQUEST.lock().unwrap_or_else(|e| e.into_inner()).take()?;
     if !devices.iter().any(|(dev, _)| dev == &requested) {
@@ -200,6 +254,23 @@ pub(super) fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stream_mask_and_mix_resolution_are_independent() {
+        use wasapi::{SampleType, WaveFormat};
+        let mix = WaveFormat::new(32, 24, SampleType::Int, 48_000, 8, Some(crate::CHANNEL_MASK_5_1_2));
+        let surround = RouteFormat::from_mix(Some(&mix), crate::CHANNEL_MASK_5_1_2);
+        assert_eq!((surround.mix_rate, surround.mix_bits), (48_000, 24));
+        assert!(!surround.mix_float && !surround.fallback);
+        let stereo = RouteFormat::from_mix(Some(&mix), crate::CHANNEL_MASK_STEREO);
+        assert!(stereo.fallback);
+        assert_eq!(stereo.active_mask, 3);
+        let float = WaveFormat::new(32, 32, SampleType::Float, 44_100, 2, Some(3));
+        let stereo = RouteFormat::from_mix(Some(&float), 3);
+        assert_eq!((stereo.mix_rate, stereo.mix_bits), (44_100, 32));
+        assert!(stereo.mix_float && !stereo.fallback);
+        let unknown = RouteFormat::from_mix(None, 3);
+        assert_eq!((unknown.mix_rate, unknown.mix_bits), (0, 0));
+    }
     #[test]
     fn wired_usb_and_bluetooth_follow_selection_and_unplug() {
         let mut devices = physical_outputs(

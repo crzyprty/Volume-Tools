@@ -119,6 +119,7 @@ pub(crate) struct RouteMeter {
     history: [[f32; 12]; 12],
     source_energy: [f64; 8],
     pending: MeterReading,
+    protection: Option<bool>,
     sender: Option<HeapProd<MeterReading>>,
     gaps: u64,
 }
@@ -202,11 +203,18 @@ impl RouteMeter {
         dsp: &mut crate::RouterDsp,
         queue_ms: f32,
     ) {
+        // A held RAW peak cannot describe Clean output, even at equal gain.
+        let clean = dsp.protected();
+        if self.protection.replace(clean).is_some_and(|old| old != clean) {
+            self.generation = NEXT.fetch_add(1, Ordering::Relaxed);
+            self.pending = MeterReading::default();
+            self.history = Default::default();
+        }
         let mut r = self.inspect(data, channels);
         [r.input, r.mix, r.tone] = stages;
         r.queue_ms = queue_ms;
         let spectrum = dsp.audiophile.spectrum();
-        r.protected = dsp.protected();
+        r.protected = clean;
         // Audio thread owns the engine. The UI gets a copy through the existing meter queue.
         r.motion = unsafe { dsp.engine.as_mut().rendered_motion() };
         if r.output > 1e-6 { r.source_energy = self.source_energy; }

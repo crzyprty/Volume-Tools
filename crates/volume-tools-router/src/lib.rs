@@ -18,6 +18,9 @@ use volume_boss_dsp::{
 };
 
 pub const VIRTUAL_ENDPOINT_NAME: &str = "Volume Tools";
+/// Explicit live peak control. Values 1 and 2 in older shared mappings are
+/// discarded at the WASAPI boundary. This value never enters the core DSP ABI.
+pub const LIVE_CLEAN_MODE: u32 = 3;
 
 // WAVEFORMATEXTENSIBLE speaker positions. Keep these values in one place so
 // routing, dialogue output and tests agree on the Windows channel order.
@@ -117,6 +120,10 @@ pub use speaker_probe::{
 
 #[cfg(target_os = "windows")]
 mod driver;
+#[cfg(windows)]
+mod device_format;
+#[cfg(windows)]
+pub use device_format::DeviceFormat;
 #[cfg(target_os = "windows")]
 pub use driver::route_diagnostic;
 #[cfg(target_os = "windows")]
@@ -185,6 +192,8 @@ pub struct RouterDsp {
     warmth: WarmTone,
     master: master::Master,
     rate: f32,
+    #[cfg(windows)]
+    pub(crate) height_angle: f32,
     mix_peak: f32,
     tone_peak: f32,
     audiophile: AudiophileEngine,
@@ -271,6 +280,12 @@ impl SpeechMask {
     }
 
     fn process(&mut self, samples: &mut [f32], channels: u32) {
+        self.process_layout(samples, channels, channels == 2);
+    }
+
+    // Stereo can be carried in the first two lanes of an eight-channel
+    // scratch frame. A genuine eight-channel source always keeps its own FC.
+    fn process_layout(&mut self, samples: &mut [f32], channels: u32, stereo: bool) {
         let channels = channels as usize;
         if !matches!(channels, 2 | 6 | 8 | 12) || (self.wet == 0.0 && self.target == 0.0) {
             return;
@@ -282,7 +297,7 @@ impl SpeechMask {
                 continue;
             }
             // Discrete dialogue must not leak into otherwise silent front channels.
-            let mid = if channels == 2 {
+            let mid = if stereo {
                 (frame[0] + frame[1]) * 0.5
             } else {
                 frame[2]
@@ -292,7 +307,7 @@ impl SpeechMask {
                 &self.low_pass_coeffs,
             );
             let removed = speech * self.wet;
-            if channels == 2 {
+            if stereo {
                 frame[0] -= removed;
                 frame[1] -= removed;
             } else {
@@ -353,6 +368,8 @@ impl RouterDsp {
             warmth: WarmTone::new(sample_rate),
             master: master::Master::new(f64::from(sample_rate)),
             rate: sample_rate,
+            #[cfg(windows)]
+            height_angle: 0.,
             mix_peak: 0.,
             tone_peak: 0.,
             audiophile,
@@ -380,7 +397,12 @@ impl RouterDsp {
     }
 
     fn protected(&self) -> bool {
-        self.live_route_mode && self.boost_output_mode == volume_boss_dsp::BOOST_OUTPUT_MODE_CLEAN_LIMITER
+        self.live_route_mode && matches!(self.boost_output_mode,
+            volume_boss_dsp::BOOST_OUTPUT_MODE_CLEAN_LIMITER | LIVE_CLEAN_MODE)
+    }
+
+    fn legacy_dynamics(&self) -> bool {
+        self.protected() && self.boost_output_mode != LIVE_CLEAN_MODE
     }
 
     pub fn reduction_db(&self) -> f32 { self.master.reduction }
@@ -400,6 +422,7 @@ impl RouterDsp {
     #[cfg(target_os = "windows")]
     fn clear_pending_output(&mut self) {
         self.post_gain = 0.0;
+        self.height_angle = 0.;
         self.dub_bed_target = 1.;
         self.master.reset();
         self.speech_mask.high_pass = Default::default();
@@ -453,7 +476,7 @@ impl RouterDsp {
     ) -> VolumeBossDspReport {
         if channels != 0 && samples.len().is_multiple_of(channels as usize) {
             self.audiophile.observe_live(samples, channels as usize);
-            if channels <= 8 && self.direct_playback() {
+            if (channels <= 8 || channels == 12) && self.direct_playback() {
                 return self.direct_output(samples, channels as usize);
             }
             if matches!(channels, 2 | 6 | 8 | 12)
@@ -480,7 +503,7 @@ impl RouterDsp {
             )
         };
         if report.status == 0 && channels == 2 && self.audiophile.is_enabled() {
-            let enhanced = if self.live_route_mode && !self.protected() {
+            let enhanced = if self.live_route_mode && !self.legacy_dynamics() {
                 self.audiophile.process_fixed_stereo(samples)
             } else {
                 self.audiophile.process_interleaved(samples, 2)
@@ -570,7 +593,7 @@ impl RouterDsp {
     }
 
     pub fn set_boost_output_mode(&mut self, mode: u32) {
-        let clamped = mode.min(BOOST_OUTPUT_MODE_LOUDNESS_OVERDRIVE);
+        let clamped = if mode == LIVE_CLEAN_MODE { mode } else { mode.min(BOOST_OUTPUT_MODE_LOUDNESS_OVERDRIVE) };
         if self.boost_output_mode != clamped {
             self.master.reset();
             self.boost_output_mode = clamped;
@@ -597,7 +620,9 @@ impl RouterDsp {
         }
         self.last_audiophile_params = packed;
         let requested = (packed >> 30) & 3;
-        let mode = if self.live_route_mode && requested != 1 { BOOST_OUTPUT_MODE_RAW } else { requested };
+        let mode = if self.live_route_mode && requested == BOOST_OUTPUT_MODE_LOUDNESS_OVERDRIVE {
+            BOOST_OUTPUT_MODE_RAW
+        } else { requested };
         self.set_boost_output_mode(mode);
         if packed == 0 {
             let changed = self.audiophile.is_enabled();
@@ -613,7 +638,7 @@ impl RouterDsp {
         cfg.declip_enabled = (packed & (1 << 4)) != 0;
         cfg.artifact_clean_enabled = (packed & (1 << 5)) != 0;
         cfg.oversample_2x = (packed & (1 << 6)) != 0;
-        cfg.neural_mode = if self.protected() && (packed >> 7) & 3 == 0 {
+        cfg.neural_mode = if self.legacy_dynamics() && (packed >> 7) & 3 == 0 {
             NeuralMode::Auto
         } else { NeuralMode::PureDsp };
         cfg.vocal_clarity = f64::from(((packed >> 9) & 0x7f).min(100)) / 100.0;
@@ -672,6 +697,15 @@ impl RouterDsp {
         in_samples: &mut [f32],
         out_stereo: &mut Vec<f32>,
     ) -> VolumeBossDspReport {
+        self.process_expanded_to_stereo(in_samples, out_stereo, false)
+    }
+
+    fn process_expanded_to_stereo(
+        &mut self,
+        in_samples: &mut [f32],
+        out_stereo: &mut Vec<f32>,
+        stereo_source: bool,
+    ) -> VolumeBossDspReport {
         if in_samples.len().is_multiple_of(NUM_7_1_CHANNELS) {
             self.audiophile.observe_live(in_samples, NUM_7_1_CHANNELS);
             if self.direct_playback() {
@@ -699,7 +733,7 @@ impl RouterDsp {
                 }
             }
             self.speech_mask
-                .process(in_samples, NUM_7_1_CHANNELS as u32);
+                .process_layout(in_samples, NUM_7_1_CHANNELS as u32, stereo_source);
         }
         let frames = in_samples.len() / NUM_7_1_CHANNELS;
         out_stereo.resize(frames * 2, 0.0);
@@ -713,7 +747,7 @@ impl RouterDsp {
             )
         };
         if report.status == 0 && self.audiophile.is_enabled() {
-            let enhanced = if self.live_route_mode && !self.protected() {
+            let enhanced = if self.live_route_mode && !self.legacy_dynamics() {
                 self.audiophile.process_fixed_stereo(out_stereo)
             } else {
                 self.audiophile.process_interleaved(out_stereo, 2)
@@ -735,7 +769,7 @@ impl RouterDsp {
         if self.live_route_mode {
             self.mix_peak = report.peak;
             let enabled = self.audiophile.is_enabled() && self.last_audiophile_params & 3 == 1;
-            if !self.protected() { self.warmth.process(samples, channels, enabled); }
+            if !self.legacy_dynamics() { self.warmth.process(samples, channels, enabled); }
             self.tone_peak = meter::peak(samples);
         }
         if self.live_route_mode || self.audiophile.is_enabled() {
@@ -771,13 +805,15 @@ impl RouterDsp {
             return (0.0, 0);
         }
         if self.protected() {
-            let restore = self.audiophile.is_enabled() && self.last_audiophile_params & 3 == 1;
+            let legacy = self.legacy_dynamics();
+            let restore = legacy && self.audiophile.is_enabled() && self.last_audiophile_params & 3 == 1;
+            let extended = legacy && self.extended_boost;
             let mut gain = master::Gain {
                 current: self.post_gain,
                 target: f64::from(requested_gain(
-                    self.requested_boost_percent as u16, self.extended_boost,
+                    self.requested_boost_percent as u16, extended,
                 )),
-                extended_from: self.extended_boost.then_some(f64::from(self.post_gain_target)),
+                extended_from: extended.then_some(f64::from(self.post_gain_target)),
             };
             let result = self.master.process(
                 samples, channels, &mut gain,

@@ -91,8 +91,11 @@ pub fn probe() -> Result<String, String> {
         },
         Err(e) => format!("Spatial audio unavailable ({})", e.code()),
     };
+    let device = crate::device_format::read(&id)
+        .map(|f| format!("{}-bit {} · {} Hz", f.bits, if f.float { "float" } else { "PCM" }, f.rate))
+        .unwrap_or_else(|| "unknown".into());
     Ok(format!(
-        "{} Hz · {channels} ch · mask {mask:#x} · PCM {bed} · {spatial}",
+        "Device {device} · mix {} Hz · {channels} ch · mask {mask:#x} · PCM {bed} · {spatial}",
         mix.get_samplespersec()
     ))
 }

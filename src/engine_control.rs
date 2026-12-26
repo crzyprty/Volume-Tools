@@ -29,7 +29,7 @@ pub struct AudiophileControlSettings {
     pub declip_enabled: bool,
     pub artifact_clean_enabled: bool,
     pub oversample_2x: bool,
-    /// Live playback uses raw linear gain (0). Modes 1 and 2 are reserved for legacy clients.
+    /// RAW (0) and explicit Clean (3). Old 1/2 values never select a live effect.
     pub boost_mode: u8,
     pub neural_mode: u8, // 0 = Auto, 1 = PureDsp, 2 = Required
     pub vocal_clarity_pct: u8,
@@ -61,7 +61,7 @@ impl Default for AudiophileControlSettings {
 
 impl AudiophileControlSettings {
     /// Apply the same live output policy on startup and after every switch change.
-    pub fn set_live_amp(&mut self, enabled: bool) {
+    pub fn set_live_output(&mut self, enabled: bool, clean: bool) {
         self.enabled = enabled;
         self.bypass_ab = false;
         self.loudness_match_ab = false;
@@ -69,7 +69,11 @@ impl AudiophileControlSettings {
         self.declip_enabled = true;
         self.artifact_clean_enabled = true;
         self.oversample_2x = false;
-        self.boost_mode = volume_boss_dsp::BOOST_OUTPUT_MODE_RAW as u8;
+        self.boost_mode = if clean { volume_tools_router::LIVE_CLEAN_MODE as u8 } else { 0 };
+    }
+
+    pub fn clean_output(&self) -> bool {
+        self.boost_mode == volume_tools_router::LIVE_CLEAN_MODE as u8
     }
 
     pub fn pack(self) -> u32 {
@@ -95,7 +99,7 @@ impl AudiophileControlSettings {
         if self.oversample_2x {
             bits |= AUDIOPHILE_FLAG_OVERSAMPLE_2X;
         }
-        bits |= u32::from(self.boost_mode.min(2)) << AUDIOPHILE_BOOST_MODE_SHIFT;
+        bits |= u32::from(self.boost_mode & 3) << AUDIOPHILE_BOOST_MODE_SHIFT;
         bits |= u32::from(self.neural_mode.min(2)) << 7;
         bits |= u32::from(self.vocal_clarity_pct.min(100)) << 9;
         bits |= u32::from(self.transient_pct.min(100)) << 16;
@@ -113,7 +117,7 @@ impl AudiophileControlSettings {
             declip_enabled: (bits & AUDIOPHILE_FLAG_DECLIP) != 0,
             artifact_clean_enabled: (bits & AUDIOPHILE_FLAG_ARTIFACT_CLEAN) != 0,
             oversample_2x: (bits & AUDIOPHILE_FLAG_OVERSAMPLE_2X) != 0,
-            boost_mode: ((bits >> AUDIOPHILE_BOOST_MODE_SHIFT) & 0x3).min(2) as u8,
+            boost_mode: (bits >> AUDIOPHILE_BOOST_MODE_SHIFT) as u8,
             neural_mode: ((bits >> 7) & 0x3) as u8,
             vocal_clarity_pct: (((bits >> 9) & 0x7f) as u8).min(100),
             transient_pct: (((bits >> 16) & 0x7f) as u8).min(100),
@@ -482,11 +486,25 @@ mod tests {
         for (mode, enabled) in [(1, true), (2, false), (0, true)] {
             cfg.boost_mode = mode;
             cfg.loudness_match_ab = true;
-            cfg.set_live_amp(enabled);
+            cfg.set_live_output(enabled, false);
             let packed = cfg.pack();
             assert_eq!(packed >> AUDIOPHILE_BOOST_MODE_SHIFT, volume_boss_dsp::BOOST_OUTPUT_MODE_RAW);
             assert_eq!(AudiophileControlSettings::unpack(packed).enabled, enabled);
             assert_eq!(packed & AUDIOPHILE_FLAG_LOUDNESS_MATCH_AB, 0);
+        }
+    }
+
+    #[test]
+    fn clean_mode_is_independent_of_amp_and_preserves_the_studio_controls() {
+        let mut cfg = AudiophileControlSettings { bwe_pct: 91, ..Default::default() };
+        for enabled in [true, false] {
+            for clean in [true, false] {
+                cfg.set_live_output(enabled, clean);
+                let restored = AudiophileControlSettings::unpack(cfg.pack());
+                assert_eq!((restored.enabled, restored.clean_output()), (enabled, clean));
+                assert_eq!(restored.bwe_pct, 91);
+                assert!(!restored.raw_apo_bypass);
+            }
         }
     }
 

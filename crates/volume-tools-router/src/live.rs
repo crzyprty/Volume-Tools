@@ -39,9 +39,10 @@ pub fn native_latency() -> bool { NATIVE_LATENCY.load(Ordering::Relaxed) }
 pub fn set_native_latency(enabled:bool) { NATIVE_LATENCY.store(enabled, Ordering::Relaxed); }
 pub(super) fn buffer_hns(native: bool) -> i64 { if native { 200_000 } else { 800_000 } }
 
-// Strip legacy limiter and overdrive bits, including after a reconnect.
+// Only an explicit Clean request survives a reconnect. Values 1 and 2
+// belonged to older output modes and must never restore extended gain.
 fn studio_params(requested: u32) -> u32 {
-    requested & 0x3fff_ffff
+    if requested >> 30 == 3 { requested } else { requested & 0x3fff_ffff }
 }
 
 /// Preserve both explicit 6-band EQ and 3D enable flags on the live route.
@@ -346,6 +347,7 @@ fn is_hardware_rate_supported(client: &AudioClient, rate: u32, channels: usize, 
     for (container_bits, valid_bits, sample_type) in [
         (32, 32, SampleType::Float),
         (32, 24, SampleType::Int),
+        (24, 24, SampleType::Int),
         (32, 32, SampleType::Int),
         (16, 16, SampleType::Int),
     ] {
@@ -420,13 +422,19 @@ pub(super) fn render_layout(channels: usize, mask: u32) -> (usize, u32) {
     }
 }
 
+// Try native channel layouts at the endpoint mix rates before permitting
+// stereo fallback. A failed first rate should not silently discard 5.1/7.1.
+fn route_attempts(rates: &[u32], multichannel: bool) -> impl Iterator<Item = (u32, bool)> + '_ {
+    let preferred = if multichannel { rates.len().min(2) } else { 0 };
+    rates[..preferred].iter().map(|&r| (r, false))
+        .chain(rates.iter().map(|&r| (r, true)))
+}
+
 /// Probe the physical output and both live mix formats before negotiating a route.
 fn negotiate_highest_audio_quality(
     virtual_dev: &Device,
-    _virtual_id: &str,
     physical_dev: &Device,
-    _physical_id: &str,
-) -> (Vec<u32>, usize, usize, u32) {
+) -> (Vec<u32>, usize, usize, u32, Option<WaveFormat>) {
     let phys_client = physical_dev.get_iaudioclient().ok();
     let phys_mix = phys_client.as_ref().and_then(|c| c.get_mixformat().ok());
     let virt_mix = virtual_dev
@@ -465,7 +473,7 @@ fn negotiate_highest_audio_quality(
         .max(phys_mix_rate);
 
     let rates = candidate_quality_rates(max_hw_rate, phys_mix_rate, virt_mix_rate);
-    (rates, capture_channels, render_channels, render_mask)
+    (rates, capture_channels, render_channels, render_mask, phys_mix)
 }
 
 struct OpenedLoopback {
@@ -1179,6 +1187,14 @@ struct StreamTiming {
     grace: Duration,
 }
 
+// Limit temporary storage to one bounded processing batch and the largest
+// software queue retained by queue_target. WASAPI packets are indivisible.
+fn route_capacity(rate: usize, period: usize, prime: usize, capture_buffer: usize) -> (usize, usize) {
+    let batch = (rate / 6).max(capture_buffer.min(rate));
+    let reserve = 2 * period.max(prime);
+    (batch, batch + reserve + 4 * period + 1)
+}
+
 impl StreamTiming {
     fn new(rate: usize, period: usize, packet: usize, prime: usize, tail: usize) -> Self {
         let guard = (rate / 300).max(1);
@@ -1310,6 +1326,21 @@ impl CaptureBoundaries {
         self.offsets.clear();
         self.carried = 0;
         self.silent = false;
+    }
+
+    // The previous lookahead was discarded when the mode changed. Fade
+    // its queued output to zero at the packet boundary. When entering
+    // Clean, resume at the first audible frame after the new lookahead.
+    fn change_latency(&mut self, delay: usize) {
+        self.offsets.drain(..self.carried);
+        self.carried = 0;
+        if self.offsets.first() != Some(&0) {
+            self.offsets.insert(0, 0);
+        }
+        if delay != 0 {
+            self.offsets.insert(0, 0);
+            self.carried = 1;
+        }
     }
 
     fn bridge(
@@ -1483,12 +1514,28 @@ fn remap_output(src: &[f32], input: usize, dst: &mut Vec<f32>, output: usize) {
 
 // PCM elevation is derived from the speaker bed. It never moves FC or LFE.
 // The equal-power split applies a coefficient of at most one to each output.
-fn remap_heights(src: &[f32], input: usize, dst: &mut Vec<f32>, mask: u32, height: u8) {
+fn height_target(height: u8) -> f32 {
+    f32::from(height.min(100)) * std::f32::consts::FRAC_PI_2 / 100.
+}
+
+fn remap_heights(
+    src: &[f32], input: usize, dst: &mut Vec<f32>, mask: u32,
+    height: u8, angle: &mut f32, rate: f32,
+) {
     let bed = if mask == HEIGHT_714 { 8 } else { 6 };
     let channels = mask.count_ones() as usize;
-    let (up, down) = (f32::from(height.min(100)) * std::f32::consts::FRAC_PI_2 / 100.).sin_cos();
+    // Slew by at most a quarter turn in 15 ms. Use a common angle for the
+    // entire speaker bed and keep steady-state processing free of per-frame trig.
+    let target = height_target(height);
+    let step = std::f32::consts::FRAC_PI_2 / (rate * 0.015).max(1.);
+    let (mut up, mut down) = angle.sin_cos();
     dst.clear();
     for f in src.chunks_exact(input) {
+        if *angle != target {
+            let delta = target - *angle;
+            *angle = if delta.abs() <= step { target } else { *angle + step.copysign(delta) };
+            (up, down) = angle.sin_cos();
+        }
         let start = dst.len();
         dst.resize(start + channels, 0.);
         let out = &mut dst[start..];
@@ -1618,7 +1665,9 @@ fn process_capture_bytes(
                 else { [f[0], f[1], f[2], f[3], 0.0, 0.0, f[4], f[5]] };
             expanded_7_1_scratch.extend_from_slice(&frame);
         }
-        let report = dsp.process_7_1_to_stereo(expanded_7_1_scratch, render_samples);
+        let report = dsp.process_expanded_to_stereo(
+            expanded_7_1_scratch, render_samples, capture_channels == 2,
+        );
         output_peak = report.peak;
         clipped_samples = report.clipped_samples;
         if report.status == 0 {
@@ -1648,7 +1697,13 @@ fn process_capture_bytes(
             return;
         }
         if render_mask & !0xfff != 0 {
-            remap_heights(samples, capture_channels, render_samples, render_mask, personal.height_pct);
+            if packed_eq & volume_boss_dsp::SOUND_3D_FLAG_ENABLED == 0 {
+                dsp.height_angle = 0.;
+            }
+            remap_heights(
+                samples, capture_channels, render_samples, render_mask, personal.height_pct,
+                &mut dsp.height_angle, dsp.rate,
+            );
             output_peak = crate::meter::peak(render_samples);
         } else {
             remap_output(samples, capture_channels, render_samples, render_channels);
@@ -1776,13 +1831,8 @@ fn run_live_route_until_switch(
         .get_device(virtual_id)
         .map_err(|error| format!("Virtual output is unavailable: {error}"))?;
     log_router("Route setup: endpoint handles opened.");
-    let (candidate_rates, negotiated_capture_channels, negotiated_render_channels, render_mask) =
-        negotiate_highest_audio_quality(
-            &virtual_device,
-            virtual_id,
-            &physical_device,
-            physical_endpoint_id,
-        );
+    let (candidate_rates, negotiated_capture_channels, negotiated_render_channels, requested_mask, mix) =
+        negotiate_highest_audio_quality(&virtual_device, &physical_device);
     let excluded_process = std::env::var("VOLUME_TOOLS_EXCLUDE_PROCESS_ID")
         .ok()
         .and_then(|value| value.parse::<u32>().ok())
@@ -1794,7 +1844,13 @@ fn run_live_route_until_switch(
     let native = native_latency();
     let mut chosen_route = None;
     let mut last_rate_error = None;
-    for &rate in &candidate_rates {
+    let period = physical_device
+        .get_iaudioclient()
+        .and_then(|c| c.get_device_period())
+        .map_or(100_000, |p| p.0);
+    let render_period = period.max(buffer_hns(native));
+    let multichannel = negotiated_capture_channels != 2 || negotiated_render_channels != 2;
+    for (rate, allow_fallback) in route_attempts(&candidate_rates, multichannel) {
         let mut try_capture_channels = negotiated_capture_channels;
         let cap_fmt = WaveFormat::new(
             32,
@@ -1811,7 +1867,7 @@ fn run_live_route_until_switch(
             &cap_fmt,
         ) {
             Ok(ok) => ok,
-            Err(err) if try_capture_channels != 2 => {
+            Err(err) if allow_fallback && try_capture_channels != 2 => {
                 try_capture_channels = 2;
                 let fallback_fmt =
                     WaveFormat::new(32, 32, SampleType::Float, rate as usize, 2, None);
@@ -1835,13 +1891,8 @@ fn run_live_route_until_switch(
         };
 
         let mut render_channels = negotiated_render_channels;
-        let period = physical_device
-            .get_iaudioclient()
-            .and_then(|c| c.get_device_period())
-            .map_or(100_000, |p| p.0);
-        // Windows may round up to the driver period.
-        let render_period = period.max(buffer_hns(native));
-        let mut render_format = WaveFormat::new(
+        let mut render_mask = requested_mask;
+        let render_format = WaveFormat::new(
             32,
             32,
             SampleType::Float,
@@ -1856,13 +1907,14 @@ fn run_live_route_until_switch(
             initial_prefer_raw,
         )
         .or_else(|err| {
-            if render_channels != 2 {
+            if allow_fallback && render_channels != 2 {
                 render_channels = 2;
-                render_format =
-                    WaveFormat::new(32, 32, SampleType::Float, rate as usize, 2, None);
+                render_mask = super::CHANNEL_MASK_STEREO;
+                let stereo =
+                    WaveFormat::new(32, 32, SampleType::Float, rate as usize, 2, Some(render_mask));
                 open_physical_render_client(
                     &physical_device,
-                    &render_format,
+                    &stereo,
                     render_period,
                     initial_prefer_raw,
                 )
@@ -1877,9 +1929,9 @@ fn run_live_route_until_switch(
                     rate,
                     try_capture_channels,
                     render_channels,
+                    render_mask,
                     opened,
                     audio,
-                    period,
                     raw_mode,
                 ));
                 break;
@@ -1895,16 +1947,17 @@ fn run_live_route_until_switch(
         sample_rate,
         capture_channels,
         render_channels,
+        render_mask,
         opened,
         render_audio,
-        device_period_hns,
         raw_apo_bypass,
     ) = chosen_route.ok_or_else(|| {
         last_rate_error.unwrap_or_else(|| "no compatible capture/render audio format".to_owned())
     })?;
+    let route_format = crate::outputs::RouteFormat::from_mix(mix.as_ref(), render_mask);
     log_router(&format!(
-        "Route setup: active formats negotiated ({sample_rate} Hz, {capture_channels}ch -> {render_channels}ch, raw_apo_bypass={raw_apo_bypass}; max_candidate={} Hz).",
-        candidate_rates.first().copied().unwrap_or(sample_rate)
+        "Route setup: {sample_rate} Hz, {capture_channels}ch -> {render_channels}ch, mask={render_mask:#x}, raw_apo_bypass={raw_apo_bypass}, stereo fallback={}.",
+        route_format.fallback
     ));
     let capture_audio = opened.client;
     let capture_has_events = opened.has_events;
@@ -1956,21 +2009,23 @@ fn run_live_route_until_switch(
     dsp.set_dubbing_percent(control.mask_percent());
     dsp.set_hrtf_profile(control.hrtf_profile());
     dsp.set_audiophile_params(studio_params(control.audiophile_params()));
-    let mut capture_queue = VecDeque::with_capacity(sample_rate as usize * capture_bytes_per_frame);
-    let mut render_queue = VecDeque::with_capacity(sample_rate as usize * render_bytes_per_frame);
-    // Match the capture queue capacity. Short scheduling stalls must not resize the DSP scratch space.
-    let mut samples = Vec::with_capacity(sample_rate as usize * capture_channels);
-    let mut render_samples = Vec::with_capacity(sample_rate as usize * render_channels.max(2));
-    let mut expanded_7_1_scratch = Vec::with_capacity(if matches!(capture_channels, 2|6) {
-        sample_rate as usize * 8
-    } else {
-        0
-    });
-
     let render_buffer_frames = render_audio.get_buffer_size().map_err(|e| e.to_string())? as usize;
-    let render_period_frames = ((device_period_hns.max(0) as usize * sample_rate as usize)
+    let render_period_frames = ((period.max(0) as usize * sample_rate as usize)
         / 10_000_000)
         .max(sample_rate as usize / 100);
+    let prime_ms = if native { 20 } else { 40 };
+    let prime_frames = sample_rate as usize * prime_ms / 1000;
+    let (batch, queue) = route_capacity(
+        sample_rate as usize, render_period_frames, prime_frames,
+        capture_audio.get_buffer_size().unwrap_or(0) as usize,
+    );
+    let mut capture_queue = VecDeque::with_capacity(batch * capture_bytes_per_frame);
+    let mut render_queue = VecDeque::with_capacity(queue * render_bytes_per_frame);
+    let mut samples = Vec::with_capacity(batch * capture_channels);
+    let mut render_samples = Vec::with_capacity(batch * render_channels.max(2));
+    let mut expanded_7_1_scratch = Vec::with_capacity(
+        if render_channels <= 2 && matches!(capture_channels, 2 | 6) { batch * 8 } else { 0 }
+    );
     let silence = vec![0u8; render_period_frames * render_bytes_per_frame];
     let write_silence = |frames: usize| {
         render_client
@@ -2066,7 +2121,9 @@ fn run_live_route_until_switch(
                             continue;
                         }
                         if refresh { last_level = Some(Instant::now()); }
-                        if let Some(id) = crate::outputs::publish(&current_physical, &devices, refresh, raw_apo_bypass) {
+                        if let Some(id) = crate::outputs::publish(
+                            &current_physical, &devices, refresh, raw_apo_bypass, route_format,
+                        ) {
                             remember_physical_endpoint(&id);
                             break;
                         }
@@ -2113,8 +2170,6 @@ fn run_live_route_until_switch(
     let _monitor = MonitorGuard(monitor_stopped, Some(monitor));
 
     let total_fade_frames = (sample_rate as usize / 100).max(1);
-    let prime_ms = if native { 20 } else { 40 };
-    let prime_frames = sample_rate as usize * prime_ms / 1000;
     log_router(&format!("WASAPI native={native} ring={} frames prime={prime_frames} frames MMCSS={}", render_buffer_frames, _scheduler.is_some()));
     let guard_frames = (sample_rate as usize / 300).max(1);
     let wait_handles = [
@@ -2125,6 +2180,7 @@ fn run_live_route_until_switch(
     let mut primed = false;
     let mut prime_since = None;
     let mut last_pcm = Instant::now();
+    let mut pending_lookahead = 0;
     let mut edges = PacketEdges::new(sample_rate as usize);
     let mut boundaries = CaptureBoundaries::new(sample_rate as usize);
     let tail_frames = edges.width;
@@ -2173,6 +2229,7 @@ fn run_live_route_until_switch(
         let current_boost = settings.0;
         let output_active = current_boost > 0;
         if output_active != output_was_active {
+            pending_lookahead = 0;
             if !output_active && primed {
                 edges.mute(&mut render_queue, render_channels);
             } else {
@@ -2191,13 +2248,22 @@ fn run_live_route_until_switch(
         let mut longest_packet = 0;
         // Bound work on the high-priority thread if the machine falls behind.
         // Leave any remaining packets in WASAPI and service playback first.
-        while capture_queue.len() < (sample_rate as usize / 6) * capture_bytes_per_frame
-            && capture_client
-            .get_next_packet_size()
-            .map_err(|error| error.to_string())?
-            .unwrap_or(0)
-            > 0
-        {
+        while capture_queue.len() < (sample_rate as usize / 6) * capture_bytes_per_frame {
+            let next = capture_client.get_next_packet_size()
+                .map_err(|error| error.to_string())?.unwrap_or(0) as usize;
+            if next == 0 || (!capture_queue.is_empty()
+                && capture_queue.len() / capture_bytes_per_frame + next > batch)
+            {
+                break;
+            }
+            if next > batch {
+                // A loopback client may omit GetBufferSize. Never split or drop
+                // its first oversized packet, even on an unusual device.
+                if render_channels <= 2 && matches!(capture_channels, 2 | 6) {
+                    expanded_7_1_scratch.clear();
+                    expanded_7_1_scratch.reserve(next * 8);
+                }
+            }
             let offset = capture_queue.len();
             let info = capture_client
                 .read_from_device_to_deque(&mut capture_queue)
@@ -2217,10 +2283,21 @@ fn run_live_route_until_switch(
         }
         route_meter.begin(current_boost as u16, discontinuities);
         let received_pcm = capture_queue.len() >= capture_bytes_per_frame;
+        let old_delay = dsp.output_latency_frames();
         if received_pcm {
             last_pcm = Instant::now();
             timing = timing_for_packet(longest_packet);
+        } else if pending_lookahead != 0 && primed
+            && last_pcm.elapsed() >= timing.grace
+            && render_queue.len() <= render_buffer_frames * render_bytes_per_frame
+        {
+            // A source can stop delivering packets without a final silent
+            // buffer. Release delayed PCM once, without extending the pause
+            // deadline, feeding synthetic silence back or reviving a mute.
+            capture_queue.resize(pending_lookahead * capture_bytes_per_frame, 0);
+            pending_lookahead = 0;
         }
+        let processed = !capture_queue.is_empty();
         let old_bytes = render_queue.len();
         process_capture_bytes(
             &mut capture_queue,
@@ -2234,21 +2311,24 @@ fn run_live_route_until_switch(
             total_fade_frames,
             capture_channels,
             render_channels,
-            if render_channels == 2 {
-                super::CHANNEL_MASK_STEREO
-            } else {
-                render_mask
-            },
+            render_mask,
             crate::Listening::current(),
             &mut route_meter,
             settings,
             (old_bytes / render_bytes_per_frame) as f32 * 1000.0 / sample_rate as f32,
         );
-        let clean_batch = boundaries.offsets.is_empty();
-        if output_active && received_pcm {
+        let clean_batch = boundaries.offsets.is_empty() && old_delay == dsp.output_latency_frames();
+        if output_active && processed {
             let mut delay = dsp.output_latency_frames();
+            if received_pcm {
+                pending_lookahead = delay;
+            }
             if (capture_channels == 2 || render_channels <= 2) && dsp.audiophile.is_enabled() {
                 delay += dsp.last_audiophile_report.latency_frames;
+            }
+            if old_delay != dsp.output_latency_frames() {
+                edges.capture_resume = 0;
+                boundaries.change_latency(delay);
             }
             boundaries.bridge(&mut edges, &mut render_queue, render_channels, old_bytes, delay);
         }
@@ -2288,7 +2368,7 @@ fn run_live_route_until_switch(
         if available_space > 0 {
             // A device consuming complete periods can skip straight from
             // one period of padding to zero. Submit the fade *before* then.
-            let drain_tail = !received_pcm
+            let drain_tail = !received_pcm && pending_lookahead == 0
                 && current_padding <= render_period_frames + guard_frames
                 && last_pcm.elapsed() >= timing.grace;
             let frames_to_write = edges.prepare(
@@ -2305,6 +2385,7 @@ fn run_live_route_until_switch(
                     // A completed fade has spent the reserve. Even a brief
                     // pause must restart with enough audio for the next tick,
                     // and no delayed output from the previous stream.
+                    pending_lookahead = 0;
                     primed = false;
                     prime_since = None;
                     fade_frames = total_fade_frames;
@@ -2393,7 +2474,7 @@ pub fn run_live_route_auto_until(stopping: &AtomicBool) -> Result<(), String> {
             // output selector usable even without a running monitor thread.
             if !last_error.is_empty() {
                 let devices = crate::outputs::discover(&enumerator)?;
-                let _ = crate::outputs::publish("", &devices, false, false);
+                let _ = crate::outputs::publish("", &devices, false, false, Default::default());
             }
             let output = auto_physical_endpoint_id()?;
             remember_physical_endpoint(&output);
@@ -2542,22 +2623,57 @@ mod endpoint_tests {
     fn raised_beds_preserve_dialogue_bass_and_channel_order() {
         let mut dst=vec![];
         let src=[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8];
-        super::remap_heights(&src,8,&mut dst,0x560f,0);
+        let settled = |src: &[f32], n, dst: &mut Vec<f32>, mask, height| {
+            let mut angle = super::height_target(height);
+            super::remap_heights(src, n, dst, mask, height, &mut angle, 48_000.);
+        };
+        settled(&src,8,&mut dst,0x560f,0);
         assert_eq!(dst.len(),8);
         assert_eq!(&dst[..4],&src[..4]);
         assert!((dst[4]-0.6).abs()<1e-6 && dst[6..]==[0.;2]);
-        super::remap_heights(&src,8,&mut dst,super::HEIGHT_714,50);
+        settled(&src,8,&mut dst,super::HEIGHT_714,50);
         assert_eq!(dst.len(),12);
         assert_eq!(&dst[2..4],&src[2..4]);
         assert_eq!(&dst[6..8],&src[6..8]);
         for (i,j) in [(0,8),(1,9),(4,10),(5,11)] {
             assert!((dst[i].hypot(dst[j])-src[i]).abs()<1e-6 && dst[j]>0.);
         }
-        super::remap_heights(&src[..2],2,&mut dst,super::HEIGHT_714,100);
+        settled(&src[..2],2,&mut dst,super::HEIGHT_714,100);
         assert!(dst[2..8].iter().all(|v| *v==0.));
         assert!((dst[8].hypot(dst[10])-0.1).abs()<1e-6);
-        super::remap_heights(&src[..6],6,&mut dst,0x2860f,100);
+        settled(&src[..6],6,&mut dst,0x2860f,100);
         assert_eq!(&dst[6..],&src[4..6]);
+    }
+
+    #[test]
+    fn height_slider_ramps_per_frame_without_energy_jumps() {
+        for rate in [48_000, 96_000] {
+            let src = [0.25, 0., 0.15, 0.05, 0., 0., 0., 0.].repeat(rate / 50);
+            let render = |packet| {
+                let mut angle = 0.;
+                let mut pcm = Vec::new();
+                let mut block = Vec::new();
+                for target in [100, 0] {
+                    for frames in src.chunks(packet * 8) {
+                        super::remap_heights(
+                            frames, 8, &mut block, super::HEIGHT_714, target, &mut angle, rate as f32,
+                        );
+                        pcm.extend_from_slice(&block);
+                    }
+                    assert_eq!(angle, super::height_target(target));
+                }
+                pcm
+            };
+            let pcm = render(37usize);
+            assert_eq!(pcm, render(rate / 50));
+            let mut prev = [0.25f32, 0.];
+            for f in pcm.chunks_exact(12) {
+                assert_eq!(&f[2..4], &src[2..4]);
+                assert!((f[0].hypot(f[8]) - 0.25).abs() < 1e-6);
+                assert!((f[0] - prev[0]).abs() < 0.001 && (f[8] - prev[1]).abs() < 0.001);
+                prev = [f[0], f[8]];
+            }
+        }
     }
 
     #[test]
@@ -2594,13 +2710,28 @@ mod endpoint_tests {
     }
 
     #[test]
-    fn live_route_reconnects_with_raw_linear_gain() {
-        for mode in 0..4 {
+    fn reconnect_only_restores_explicit_clean_mode() {
+        for mode in 0..3 {
             assert_eq!(
                 super::studio_params((mode << 30) | 0x101),
                 volume_boss_dsp::BOOST_OUTPUT_MODE_RAW << 30 | 0x101
             );
         }
+        assert_eq!(super::studio_params((3 << 30) | 0x101), (3 << 30) | 0x101);
+        let mut dsp = super::RouterDsp::new(48_000., 100, false);
+        dsp.set_live_route_mode(true);
+        dsp.set_audiophile_params(super::studio_params(3 << 30));
+        let delay = dsp.output_latency_frames();
+        assert!(delay > 0);
+        let mut final_packet = vec![0.; 960];
+        final_packet[958] = 0.2;
+        dsp.process_interleaved(&mut final_packet, 2);
+        assert!(final_packet.iter().all(|&s| s == 0.));
+        let mut tail = vec![0.; delay * 2];
+        dsp.process_interleaved(&mut tail, 2);
+        assert!(tail[delay * 2 - 2] > 0.1);
+        dsp.set_audiophile_params(super::studio_params(1 << 30));
+        assert_eq!(dsp.output_latency_frames(), 0);
     }
 
     #[test]
@@ -2628,6 +2759,42 @@ mod endpoint_tests {
         pcm.fill(0.05);
         dsp.process_interleaved(&mut pcm, 2);
         assert!(pcm[0] > 0. && pcm[0] < 0.001 && pcm[958] > pcm[0]);
+    }
+
+    #[test]
+    fn route_storage_covers_backlog_without_a_full_second_of_scratch() {
+        for rate in [44_100, 48_000, 96_000, 192_000] {
+            let period = rate / 100;
+            for prime in [2 * period, 4 * period] {
+                let (batch, queue) = super::route_capacity(rate, period, prime, 8 * period);
+                let max = super::StreamTiming::new(rate, period, prime, prime, rate / 1000);
+                assert_eq!(batch, rate / 6);
+                assert!(queue >= batch + max.target + 4 * period + 1);
+                assert!(queue < rate / 3);
+            }
+            assert_eq!(super::route_capacity(rate, period, period, rate / 4).0, rate / 4);
+        }
+    }
+
+    #[test]
+    fn clean_toggle_bridges_old_tail_and_delayed_head_across_packets() {
+        for delay in [0usize, 60, 108] {
+            let mut edges = super::PacketEdges::new(48_000);
+            let mut gaps = super::CaptureBoundaries::new(48_000);
+            let mut q = std::collections::VecDeque::from(0.25f32.to_le_bytes().repeat(128));
+            gaps.change_latency(delay);
+            for _ in 0..24 {
+                let old = q.len();
+                q.extend(0.25f32.to_le_bytes().repeat(8));
+                gaps.bridge(&mut edges, &mut q, 1, old, delay);
+            }
+            let pcm: Vec<_> = q.make_contiguous().as_chunks::<4>().0.iter()
+                .map(|v| f32::from_le_bytes(*v)).collect();
+            assert_eq!(pcm[127], 0.);
+            assert_eq!(pcm[128 + delay], 0.);
+            assert_eq!(pcm[128 + delay + 48], 0.25);
+            assert!(gaps.offsets.is_empty());
+        }
     }
 
     #[test]
@@ -2962,6 +3129,14 @@ mod endpoint_tests {
     }
 
     #[test]
+    fn both_live_mix_rates_precede_stereo_fallback() {
+        let rates = super::candidate_quality_rates(96_000, 44_100, 48_000);
+        let attempts = super::route_attempts(&rates, true).collect::<Vec<_>>();
+        assert_eq!(&attempts[..3], &[(48_000, false), (44_100, false), (48_000, true)]);
+        assert_eq!(super::route_attempts(&rates, false).count(), rates.len());
+    }
+
+    #[test]
     #[ignore = "probes the live native-mix format on physical and virtual endpoints"]
     fn probe_native_mix_audio_formats() {
         let _com = super::ComGuard::enter().unwrap();
@@ -2969,8 +3144,8 @@ mod endpoint_tests {
         let phys_id = super::auto_physical_endpoint_id().unwrap();
         let phys_dev = enumerator.get_device(&phys_id).unwrap();
         let virt_dev = super::find_virtual_device(&enumerator).unwrap();
-        let (rates, cap_ch, ren_ch, mask) =
-            super::negotiate_highest_audio_quality(&virt_dev, "", &phys_dev, &phys_id);
+        let (rates, cap_ch, ren_ch, mask, _) =
+            super::negotiate_highest_audio_quality(&virt_dev, &phys_dev);
         let rate = rates[0];
         let cap_fmt = super::WaveFormat::new(
             32,

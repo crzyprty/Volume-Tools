@@ -116,8 +116,13 @@ fn load_audiophile_settings(enabled: bool) -> engine_control::AudiophileControlS
         bwe_pct: amount("StudioAir", 20),
         ..Default::default()
     };
-    settings.set_live_amp(enabled);
+    settings.set_live_output(enabled, load_clean_output());
     settings
+}
+
+#[cfg(windows)]
+fn load_clean_output() -> bool {
+    setting_values::read(CLEAN_OUTPUT_VALUE).unwrap_or(1) != 0
 }
 
 #[cfg(windows)]
@@ -256,19 +261,47 @@ const WALLPAPER_SETTINGS_CARD_HEIGHT: f32 = 240.0;
 const AMP_SETTINGS_CARD_HEIGHT: f32 = 200.0;
 
 #[cfg(windows)]
-struct AmpSettingsOutcome {
-    amp_toggled: bool,
+const AMP_TOOLTIP: &str = "Apply a tone curve and restore stereo audio. Clean output works independently of Amp.";
+
+#[cfg(windows)]
+fn allow_clean_switch(clean: bool, requested: u16, routed_gain: u16) -> bool {
+    // A delayed gain update must not expose the old high level on a switch to RAW.
+    !clean || (requested <= 100 && routed_gain <= 100)
 }
 
 #[cfg(windows)]
-const AMP_TOOLTIP: &str = "Repair clipped stereo input and apply a fixed tone curve. Gain stays linear with Amp on or off.";
+fn format_resolution(rate: u32, bits: u16, float: bool) -> String {
+    if rate == 0 || bits == 0 {
+        return "Unavailable".into();
+    }
+    let encoding = if float { "float" } else { "PCM" };
+    format!("{bits}-bit {encoding} · {} kHz", rate as f64 / 1000.0)
+}
+
+#[cfg(windows)]
+fn renderer_text(input: u16, output: u16, mask: u32, spatial: bool) -> &'static str {
+    use volume_tools_router::{CHANNEL_MASK_7_1, CHANNEL_MASK_7_1_4};
+    if !spatial {
+        return if input > output { "Downmix" } else { "PCM" };
+    }
+    match (input, output, mask) {
+        (_, 1, _) => "3D → mono",
+        (_, 2, _) => "3D HRTF",
+        (2, 6, _) | (2, 8, CHANNEL_MASK_7_1) => "Stereo · Front pair",
+        (_, 6, _) => "3D · 5.1",
+        (_, 8, CHANNEL_MASK_7_1) => "3D · 7.1",
+        (_, 8, m) if m.count_ones() == 8 && m & !0xfff != 0 => "3D · 5.1.2",
+        (_, 12, CHANNEL_MASK_7_1_4) => "3D · 7.1.4",
+        _ => "3D",
+    }
+}
 
 #[cfg(windows)]
 fn amp_meter_text(volume: u16, peak: f32, true_peak: f32) -> String {
     let highest = peak.max(true_peak);
     if let Some(recommended) = suggested_volume(volume, highest) {
-        let (level, unit) = if peak > 1.0 { (peak, "dBFS") } else { (true_peak, "dBTP") };
-        format!("OVER {:+.1} {unit} · try {recommended}%", 20.0 * level.log10())
+        let unit = if true_peak > peak { "dBTP" } else { "dBFS" };
+        format!("OVER {:+.1} {unit} · try {recommended}%", 20.0 * highest.log10())
     } else if peak <= 0.000_001 {
         "Silence".to_owned()
     } else {
@@ -282,30 +315,27 @@ fn render_amp_settings_body(
     telemetry: engine_control::DirectDriveTelemetry,
     volume_percent: u16,
     amp_enabled: &mut bool,
-) -> AmpSettingsOutcome {
-    let mut amp_toggled = false;
-
+    clean: &mut bool,
+) {
     let outputs = volume_tools_router::output_snapshot();
     let connected = volume_tools_router::route_running() && !outputs.active.is_empty() && telemetry.sample_rate_hz > 0;
     let device = outputs.devices.iter().find(|(id,_)| id == &outputs.active)
         .map(|(_, name)| name.as_str()).unwrap_or("Waiting for output");
     let format = if connected {
-        format!("{:.1} kHz · f32 PCM · {} in → {} out",
+        format!("{:.1} kHz · 32-bit float · {} in → {} out{}",
             telemetry.sample_rate_hz as f64 / 1000.,
-            telemetry.capture_channels, telemetry.render_channels)
+            telemetry.capture_channels, telemetry.render_channels,
+            if outputs.fallback { " · fallback" } else { "" })
     } else if !volume_tools_router::route_running() {
         volume_tools_router::route_diagnostic()
     } else { "Waiting for audio".to_owned() };
     let renderer = if !connected {
         "Idle".to_owned()
     } else {
-        let processing = if telemetry.sound_3d_active && telemetry.render_channels == 2 {
-            "3D HRTF"
-        } else if telemetry.sound_3d_active && telemetry.render_channels > 2 {
-            "3D Surround"
-        } else if telemetry.capture_channels > telemetry.render_channels {
-            "Downmix"
-        } else { "PCM" };
+        let processing = renderer_text(
+            telemetry.capture_channels, telemetry.render_channels,
+            outputs.active_mask, telemetry.sound_3d_active,
+        );
         let api = if outputs.raw { "WASAPI RAW" } else { "WASAPI shared" };
         format!("{processing} · {api}")
     };
@@ -316,7 +346,7 @@ fn render_amp_settings_body(
         None => "Unavailable".to_owned(),
     };
     let overloaded = connected && telemetry.peak.max(telemetry.meter.true_peak) > 1.0;
-    let peak_text = if connected {
+    let peak_text = if connected && telemetry.meter.samples > 0 {
         amp_meter_text(volume_percent, telemetry.peak, telemetry.meter.true_peak)
     } else {
         "Waiting for audio".to_owned()
@@ -333,9 +363,18 @@ fn render_amp_settings_body(
         let status = if connected { "" } else { "Pending " };
         format!("{status}{shown_gain:.2}×  ·  {:+.1} dB digital", 20.0 * shown_gain.log10())
     };
-    let mode = if *amp_enabled { "Restoration" } else { "Direct" };
-    let state = if connected { "" } else { "Pending · " };
-    let signal_text = format!("{state}{mode} · Linear gain");
+    let mode = if !*amp_enabled { "Direct" }
+        else if connected && telemetry.capture_channels > 2 && telemetry.render_channels > 2 { "Tone only" }
+        else { "Restoration" };
+    let signal_text = if !connected || telemetry.meter.samples == 0 || telemetry.meter.protected != *clean {
+        let target = if *clean { "Clean" } else { "RAW" };
+        format!("Pending · {mode} · {target}")
+    } else if telemetry.meter.protected {
+        format!("{mode} · Clean · {:.1} dB reduction", telemetry.meter.reduction_db)
+    } else {
+        format!("{mode} · RAW · Linear gain")
+    };
+    let allow_switch = allow_clean_switch(*clean, volume_percent, if connected { current } else { 0 });
 
     ui.spacing_mut().item_spacing.y = 0.5;
     ui.spacing_mut().interact_size.y = 14.0;
@@ -346,14 +385,24 @@ fn render_amp_settings_body(
             let sw = feature_switch(ui, "Enable", *amp_enabled).on_hover_text(AMP_TOOLTIP);
             if sw.clicked() || sw.changed() {
                 *amp_enabled = !*amp_enabled;
-                amp_toggled = true;
+            }
+            ui.add_enabled_ui(allow_switch, |ui| {
+                let sw = feature_switch(ui, "Clean output", *clean)
+                    .on_hover_text("Limit peaks on all channels. Turning this off selects RAW gain, which can clip.")
+                    .on_disabled_hover_text("Lower volume to 100% or less before switching to RAW.");
+                if allow_switch && sw.clicked() {
+                    *clean = !*clean;
+                }
+            });
+            if !allow_switch {
+                ui.label(RichText::new("For RAW, lower to 100%").size(10.0).color(MUTED));
             }
         });
     });
     ui.add(egui::Separator::default().spacing(1.5));
     let remaining_h = ui.available_height().max(0.0);
-    let rows = 7.0;
-    let grid_spacing_y = 4.0;
+    let rows = 8.0;
+    let grid_spacing_y = 3.0;
     let est_grid_h = rows * 14.0 + (rows - 1.0) * grid_spacing_y;
     let grid_top_pad = ((remaining_h - est_grid_h) * 0.5).max(2.0);
     ui.add_space(grid_top_pad);
@@ -377,33 +426,45 @@ fn render_amp_settings_body(
             });
             ui.end_row();
 
-            ui.label(RichText::new("Device").size(10.5).color(MUTED));
+            ui.label(RichText::new("Level").size(10.5).color(MUTED));
             let level = ui.label(RichText::new(level_text).size(10.5).color(Color32::WHITE));
             if let Some(l) = &outputs.level {
                 level.on_hover_text(format!("Driver range {:+.2} to {:+.2} dB", l.min, l.max));
             }
             ui.end_row();
 
-            ui.label(RichText::new("Gain").size(10.5).color(MUTED));
+            ui.label(RichText::new("Target").size(10.5).color(MUTED));
             ui.label(
                 RichText::new(gain_text)
                     .size(11.0)
                     .strong()
                     .color(GOLD_BRIGHT),
-            ).on_hover_text("Direct digital gain. 1000% applies 316.23× (+50 dB) without a limiter. Loud recordings can clip.");
+            ).on_hover_text("Requested digital gain. At 1000% the target is 316.23× (+50 dB). Clean output can reduce it to control peaks.");
             ui.end_row();
 
             ui.label(RichText::new("Signal").size(10.5).color(MUTED));
             ui.label(RichText::new(signal_text).size(10.5).color(Color32::WHITE));
             ui.end_row();
 
+            let mix = if connected {
+                format_resolution(outputs.mix_rate, outputs.mix_bits, outputs.mix_float)
+            } else { "Unavailable".into() };
+            let (source, resolution) = match outputs.device_format.filter(|_| connected) {
+                Some(f) => ("Device", format_resolution(f.rate, f.bits, f.float)),
+                None => ("Windows mix", mix.clone()),
+            };
+            ui.label(RichText::new(source).size(10.5).color(MUTED));
+            ui.label(RichText::new(resolution).size(10.5).color(Color32::WHITE))
+                .on_hover_text(format!("Windows mix · {mix}\nWindows reports the endpoint format. The recording, Bluetooth codec and DAC may use different formats."));
+            ui.end_row();
+
             ui.label(RichText::new("Route").size(10.5).color(MUTED));
             ui.label(RichText::new(format).size(10.5).color(Color32::WHITE))
-                .on_hover_text(format!(
-                    "Router output: {} Hz, 32-bit float PCM, {:.1} kb/s.\nSource codec, source bitrate and hardware bit depth are not reported by this stream.",
-                    telemetry.sample_rate_hz,
-                    telemetry.sample_rate_hz as f64 * 32. * telemetry.render_channels as f64 / 1000.
-                ));
+                .on_hover_text(if connected {
+                    format!("Processing · {} Hz · 32-bit float PCM · output mask {:#x}{}",
+                        telemetry.sample_rate_hz, outputs.active_mask,
+                        if outputs.fallback { "\nUsing stereo because the requested layout was unavailable." } else { "" })
+                } else { "Waiting for route".into() });
             ui.end_row();
 
             ui.label(RichText::new("Renderer").size(10.5).color(MUTED));
@@ -417,9 +478,10 @@ fn render_amp_settings_body(
                     .color(if overloaded { WARNING } else { Color32::WHITE }),
             );
             let r = telemetry.meter;
-            if r.samples > 0 {
+        if r.samples > 0 && connected {
                 meter_label.on_hover_ui(|ui| {
                     let db = |x: f32| if x > 0.0 { format!("{:+.1}", 20.0 * x.log10()) } else { "−∞".into() };
+                    ui.label("Route output · Overloads held for 5 s");
                     ui.label(format!("First stage over full scale   {}", r.first_over()));
                     ui.label(format!("Input {}   Mix / EQ {}   Amp {} dBFS", db(r.input), db(r.mix), db(r.tone)));
                     ui.label(format!("Output {} dBFS   True peak ≈ {} dBTP", db(r.output), db(r.true_peak)));
@@ -432,7 +494,6 @@ fn render_amp_settings_body(
             ui.end_row();
         });
 
-    AmpSettingsOutcome { amp_toggled }
 }
 
 #[cfg(windows)]
@@ -1991,7 +2052,6 @@ impl VolumeRequest {
 #[cfg(windows)]
 enum AudioCommand {
     SetVolume { seq: u64, request: VolumeRequest },
-    SetAmpEnabled(bool),
     Shutdown,
 }
 
@@ -2122,6 +2182,8 @@ impl VolumeToolsApp {
         #[cfg(windows)]
         let amp_enabled = load_app_switch(AMP_ENABLED_VALUE, false);
         #[cfg(windows)]
+        let audiophile_settings = load_audiophile_settings(amp_enabled);
+        #[cfg(windows)]
         let shared_volume = Arc::new(hotkeys::SharedVolumeState::new(
             has_adopted_device,
             initial_muted,
@@ -2132,7 +2194,7 @@ impl VolumeToolsApp {
             context.clone(),
             Arc::clone(&shared_volume),
             initial_volume,
-            amp_enabled,
+            audiophile_settings,
             initial_muted,
             initial_endpoint_id,
             has_adopted_device,
@@ -2224,8 +2286,6 @@ impl VolumeToolsApp {
         let stage_bands = stage.packed_stage_bands(sound_3d_enabled);
         let stage_band_elevs = stage.packed_stage_band_elevs(sound_3d_enabled);
         #[cfg(windows)]
-        let audiophile_settings = load_audiophile_settings(amp_enabled);
-        #[cfg(windows)]
         {
             let _ = audio_event_tx.send(WorkerEvent::EqCommand(volume_boss_dsp::pack_eq_state_3d(
                 eq_enabled,
@@ -2252,9 +2312,6 @@ impl VolumeToolsApp {
             let _ = audio_event_tx.send(WorkerEvent::StageParamsCommand(stage_params));
             let _ = audio_event_tx.send(WorkerEvent::StageBandsCommand(stage_bands));
             let _ = audio_event_tx.send(WorkerEvent::StageBandElevsCommand(stage_band_elevs));
-            let _ = audio_event_tx.send(WorkerEvent::AudiophileParamsCommand(
-                audiophile_settings.pack(),
-            ));
         }
 
         #[cfg(windows)]
@@ -2504,21 +2561,6 @@ impl VolumeToolsApp {
         }
     }
 
-    fn reset_spatial_selectors(&mut self) {
-        // Preserve the editor, manual positions and tuning while disengaging
-        // the optional presets. The master itself owns the 3D enable bit.
-        self.stage.suspend_auto_profile();
-        self.sound_3d_processing_enabled = false;
-        self.sound_3d_motion = 0;
-        self.sound_3d_hrtf_profile = BASE_3D_PROFILE;
-        #[cfg(windows)]
-        {
-            let _ = save_app_switch(SOUND_3D_PROCESSING_ENABLED_VALUE, false);
-            save_sound_3d_motion(0);
-            save_sound_3d_hrtf_profile(BASE_3D_PROFILE);
-        }
-    }
-
     fn activate_3d_selection(&mut self, needs_room: bool) {
         #[cfg(windows)]
         if !self.routing_enabled {
@@ -2678,36 +2720,17 @@ impl VolumeToolsApp {
             return;
         }
         self.amp_enabled = enabled;
-        let _ = self
-            .audio_event_tx
-            .send(WorkerEvent::UserCommand(AudioCommand::SetAmpEnabled(
-                enabled,
-            )));
-        self.sync_dsp_state();
+        self.apply_audiophile_settings(self.audiophile_settings.clean_output());
     }
 
     #[cfg(windows)]
-    fn apply_audiophile_settings(&mut self) {
-        self.audiophile_settings.set_live_amp(self.amp_enabled);
-        let _ = save_app_switch("AudiophileEnabled", self.audiophile_settings.enabled);
-        let _ = save_app_switch(
-            "AudiophileLoudnessMatch",
-            self.audiophile_settings.loudness_match_ab,
-        );
-        let _ = save_app_switch(
-            "AudiophileOversample2x",
-            self.audiophile_settings.oversample_2x,
-        );
+    fn apply_audiophile_settings(&mut self, clean: bool) {
+        self.audiophile_settings.set_live_output(self.amp_enabled, clean);
         let _ = self
             .audio_event_tx
             .send(WorkerEvent::AudiophileParamsCommand(
                 self.audiophile_settings.pack(),
             ));
-    }
-
-    #[cfg(windows)]
-    fn sync_dsp_state(&mut self) {
-        self.apply_audiophile_settings();
     }
 
     #[cfg(windows)]
@@ -3839,7 +3862,7 @@ impl VolumeToolsApp {
             columns[1].vertical_centered(|ui| {
                 let spatial_active = self.routing_enabled && self.sound_3d_enabled;
                 let spatial = feature_switch(ui, "3D Sound", spatial_active)
-                    .on_hover_text("Enable the audio engine and spatial sound");
+                    .on_hover_text("Toggle spatial processing while keeping your stage, room, motion and headphone profile.");
                 if spatial.clicked() || spatial.changed() {
                     if spatial_active {
                         self.sound_3d_enabled = false;
@@ -3847,7 +3870,6 @@ impl VolumeToolsApp {
                         self.apply_eq();
                         self.apply_stage_params();
                     } else {
-                        self.reset_spatial_selectors();
                         self.activate_3d_selection(false);
                         self.apply_custom_3d_profile();
                     }
@@ -4317,14 +4339,22 @@ impl VolumeToolsApp {
     #[cfg(windows)]
     fn render_direct_drive_settings(&mut self, ui: &mut egui::Ui) {
         let mut amp_enabled = self.amp_enabled;
-        let changed = render_amp_settings_body(
+        let mut clean = self.audiophile_settings.clean_output();
+        render_amp_settings_body(
             ui,
             self.direct_drive_telemetry.unwrap_or_default(),
             self.volume_percent,
             &mut amp_enabled,
+            &mut clean,
         );
-        if changed.amp_toggled {
+        if amp_enabled != self.amp_enabled {
             self.set_amp_enabled(amp_enabled);
+        }
+        if clean != self.audiophile_settings.clean_output()
+            && save_app_switch(CLEAN_OUTPUT_VALUE, clean).is_ok()
+        {
+            self.overload_history = OverloadHistory::default();
+            self.apply_audiophile_settings(clean);
         }
     }
 
@@ -5234,7 +5264,7 @@ impl VolumeToolsApp {
 
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("ACOUSTIC ENGINE TELEMETRY")
+                        RichText::new("SPATIAL SETTINGS")
                             .size(10.0)
                             .strong()
                             .color(GOLD_BRIGHT),
@@ -5244,7 +5274,7 @@ impl VolumeToolsApp {
                             .get(self.sound_3d_studio_copy_idx)
                             .map(|(n, _)| *n)
                             .unwrap_or("Balanced");
-                        let mname = if self.sound_3d_processing_enabled { mname } else { "Off" };
+                        let mname = if self.sound_3d_processing_enabled { mname } else { "Room off" };
                         ui.label(RichText::new(mname).size(10.0).strong().color(MUTED));
                     });
                 });
@@ -5263,12 +5293,14 @@ impl VolumeToolsApp {
                     };
                     metric(
                         &mut cols[0],
-                        "Width",
-                        format!("{:.2}x", active_prof.side_expansion),
+                        "Width set",
+                        if self.sound_3d_intensity_percent == 0 { "Auto".into() }
+                        else { format!("{}%", self.sound_3d_intensity_percent) },
                     );
-                    metric(&mut cols[1], "Room", format!("{:.2}x", eff_room));
+                    let room = self.sound_3d_processing_enabled;
+                    metric(&mut cols[1], "Room", if room { format!("{eff_room:.2}x") } else { "Off".into() });
                     metric(&mut cols[2], "Elev Z", format!("{deg_elev:+}°"));
-                    metric(&mut cols[3], "RT60 Est", format!("{:.2}s", rt60_est));
+                    metric(&mut cols[3], "RT60 Est", if room { format!("{rt60_est:.2}s") } else { "—".into() });
                 });
 
                 if self.stage.is_active() {
@@ -5316,7 +5348,9 @@ impl VolumeToolsApp {
                     ui.add_space(6.0);
                     self.listening_panel.show(
                         ui,
-                        self.sound_3d_enabled && self.sound_3d_processing_enabled,
+                        self.sound_3d_enabled,
+                        self.routing_enabled && self.direct_drive_telemetry.is_some_and(|t| t.sound_3d_active),
+                        self.sound_3d_processing_enabled,
                     );
                 }
             });
@@ -6693,7 +6727,7 @@ fn spawn_audio_worker(
     context: egui::Context,
     shared_volume: Arc<hotkeys::SharedVolumeState>,
     initial_volume: u16,
-    initial_amp_enabled: bool,
+    initial_settings: engine_control::AudiophileControlSettings,
     initial_muted: bool,
     initial_endpoint_id: Option<String>,
     has_adopted_device: bool,
@@ -6714,7 +6748,7 @@ fn spawn_audio_worker(
             event_rx,
             status_tx,
             initial_volume,
-            initial_amp_enabled,
+            initial_settings,
             initial_muted,
             initial_endpoint_id,
             has_adopted_device,
@@ -6733,7 +6767,7 @@ fn run_audio_worker(
     event_rx: Receiver<WorkerEvent>,
     status_tx: Sender<AudioStatus>,
     initial_volume: u16,
-    mut amp_enabled: bool,
+    initial_settings: engine_control::AudiophileControlSettings,
     mut last_muted: bool,
     initial_endpoint_id: Option<String>,
     mut has_adopted_device: bool,
@@ -6820,11 +6854,14 @@ fn run_audio_worker(
     if !load_dubbing_setting() {
         let _ = engine_control.set_mask_percent(0);
     }
-    let _ = engine_control.set_boost(dsp_boost_percent_with_cap(
-        initial_volume,
-        amp_enabled,
-        None,
-    ));
+    // Publish the output mode before restoring a saved boost, including when
+    // the settings card is never opened.
+    let initial_params = initial_settings.pack();
+    let mut cached_audiophile = Some(initial_params);
+    let mut audiophile_dirty = engine_control.set_audiophile_params(initial_params).is_err();
+    if !audiophile_dirty {
+        let _ = engine_control.set_boost(display_boost_percent(initial_volume));
+    }
     let mut system_audio: Option<audio::SystemAudio> = None;
     let mut callback_reg: Option<audio::VolumeCallbackRegistration> = None;
     let _ = attach_endpoint(&notify_tx, &mut callback_reg, &mut system_audio);
@@ -6855,8 +6892,6 @@ fn run_audio_worker(
     let mut se_dirty = false;
     let mut cached_hrtf_profile: Option<u32> = None;
     let mut hrtf_dirty = false;
-    let mut cached_audiophile: Option<u32> = None;
-    let mut audiophile_dirty = false;
     loop {
         let mut pending_command: Option<(u64, VolumeRequest)> = None;
         let mut pending_notify: Option<(u16, bool)> = None;
@@ -6919,14 +6954,6 @@ fn run_audio_worker(
                     if pending_command.is_none_or(|(prev_seq, _)| seq >= prev_seq) {
                         pending_command = Some((seq, request));
                     }
-                }
-                WorkerEvent::UserCommand(AudioCommand::SetAmpEnabled(enabled)) => {
-                    amp_enabled = enabled;
-                    let _ = engine_control.set_boost(dsp_boost_percent_with_cap(
-                        desired_volume,
-                        amp_enabled,
-                        None,
-                    ));
                 }
                 WorkerEvent::SystemNotify {
                     scalar_percent,
@@ -7075,11 +7102,7 @@ fn run_audio_worker(
                                 || muted != last_muted
                                 || endpoint_changed;
                             desired_volume = next_vol;
-                            let _ = engine_control.set_boost(dsp_boost_percent_with_cap(
-                                next_vol,
-                                amp_enabled,
-                                None,
-                            ));
+                            let _ = engine_control.set_boost(display_boost_percent(next_vol));
                             let error = mirror_virtual_level(audio, virtual_endpoint, next_vol, raw_vol, muted);
                             last_muted = muted;
                             let shown = if virtual_endpoint {
@@ -7152,11 +7175,7 @@ fn run_audio_worker(
             // during that short window used to read the physical device's 100% and permanently
             // collapse the UI/DSP gain back to unity. The physical endpoint remains capped at
             // 100%; the >100% value is harmless until the live router consumes it.
-            let boost_result = engine_control.set_boost(dsp_boost_percent_with_cap(
-                volume_percent,
-                amp_enabled,
-                None,
-            ));
+            let boost_result = engine_control.set_boost(display_boost_percent(volume_percent));
             if volume_percent > 100 && !route_active {
                 last_muted = muted;
                 shared_volume.set_endpoint_state(true, muted, effective_system_volume(raw_vol, muted));
@@ -7254,11 +7273,7 @@ fn run_audio_worker(
                         current_endpoint_id = Some(audio_id.to_owned());
                         desired_volume = adopted;
                         last_muted = muted;
-                        let _ = engine_control.set_boost(dsp_boost_percent_with_cap(
-                            adopted,
-                            amp_enabled,
-                            None,
-                        ));
+                        let _ = engine_control.set_boost(display_boost_percent(adopted));
                         let error = mirror_virtual_level(audio, virtual_endpoint, adopted, raw_vol, muted);
                         let shown = if virtual_endpoint {
                             adopted
@@ -7301,11 +7316,7 @@ fn run_audio_worker(
             // On startup adopt the displayed value as the DSP gain, then mirror it onto the
             // endpoint (boost pins at 100) so the Windows slider and Fn keys start from the
             // user's actual level instead of a stale value.
-            if let Err(error) = engine_control.set_boost(dsp_boost_percent_with_cap(
-                desired_volume,
-                amp_enabled,
-                None,
-            )) {
+            if let Err(error) = engine_control.set_boost(display_boost_percent(desired_volume)) {
                 reporter.send_error_if_changed(shared_volume.current_seq(), error);
                 continue;
             }
@@ -7337,15 +7348,7 @@ fn run_audio_worker(
             };
             desired_volume = next_volume;
             last_muted = muted;
-            if next_volume == 0 {
-                let _ = engine_control.set_boost(0);
-            } else {
-                let _ = engine_control.set_boost(dsp_boost_percent_with_cap(
-                    next_volume,
-                    amp_enabled,
-                    None,
-                ));
-            }
+            let _ = engine_control.set_boost(display_boost_percent(next_volume));
             shared_volume.set_endpoint_state(true, muted, next_volume);
             let error = mirror_virtual_level(audio, virtual_endpoint, next_volume, raw_vol, muted);
             let seq = shared_volume.next_seq();
@@ -7387,6 +7390,8 @@ const BOOST_ROUTE_ERROR: &str =
 // Effects now require explicit opt-in, including on upgrade. Keep the
 // old keys and saved bands, rooms and positions intact for the user.
 const AMP_ENABLED_VALUE: &str = "OptInAmp";
+#[cfg(windows)]
+const CLEAN_OUTPUT_VALUE: &str = "CleanOutput";
 #[cfg(windows)]
 const EQ_ENABLED_VALUE: &str = "OptInEqualizer";
 #[cfg(windows)]
@@ -8235,9 +8240,7 @@ fn warning_box_rect_sized(row_rect: egui::Rect, left: f32, width: f32) -> egui::
     )
 }
 
-// UI only. A peak may span several packets including a gain ramp. Discard
-// that first window when the user changes gain, and never carry readings
-// from one volume setting over to another.
+// UI only. Keep the loudest recent overload from this gain and stream.
 #[cfg(windows)]
 #[derive(Default)]
 struct OverloadHistory {
@@ -8255,19 +8258,27 @@ impl OverloadHistory {
             self.peaks.clear();
             return Default::default();
         }
-        if block.samples != 0 && self.generation != block.generation {
+        if block.samples != 0 && (self.generation != block.generation
+            || self.peaks.front().is_some_and(|(_, r)| r.protected != block.protected))
+        {
             self.peaks.clear();
             self.generation = block.generation;
         }
-        self.peaks.retain(|(at, r)| r.gain == gain && now.duration_since(*at) < Duration::from_secs(5));
-        if block.output > 1.0 || block.true_peak > 1.0 {
+        while self.peaks.front().is_some_and(|(at, r)| {
+            r.gain != gain || now.duration_since(*at) >= Duration::from_secs(5)
+        }) {
+            self.peaks.pop_front();
+        }
+        // Newer equal or higher peaks outlive every weaker entry behind them.
+        // Retain the winning block's own diagnostics, including its true peak.
+        let peak = block.output.max(block.true_peak);
+        if block.samples > 0 && peak > 1.0 {
+            while self.peaks.back().is_some_and(|(_, r)| r.output.max(r.true_peak) <= peak) {
+                self.peaks.pop_back();
+            }
             self.peaks.push_back((now, block));
         }
-        // Keep the diagnostics of the same window as the held peak.
-        self.peaks.iter().map(|(_,r)| *r).fold(block, |best, r| {
-            if r.output > best.output || (best.output <= 1.0 && r.true_peak > best.true_peak) { r }
-            else { best }
-        })
+        self.peaks.front().map_or(block, |(_, r)| *r)
     }
 }
 
@@ -8504,26 +8515,8 @@ fn parse_volume_input(input: &str) -> Option<u16> {
     (value <= EASTER_EGG_MAX_VOLUME_PERCENT).then_some(value)
 }
 
-fn dsp_boost_percent_with_cap(
-    display_percent: u16,
-    amp_enabled: bool,
-    max_cap: Option<u16>,
-) -> u16 {
-    let display = display_percent.min(EASTER_EGG_MAX_VOLUME_PERCENT);
-    if display == 0 {
-        return 0;
-    }
-    if display <= 100 {
-        return display;
-    }
-    // Requested digital gain in hundredths of unity.
-    let mapped = display_boost_percent(display).min(volume_boss_dsp::MAX_BOOST_PERCENT);
-    match max_cap {
-        Some(cap) if amp_enabled && cap > 100 => mapped.min(cap),
-        _ => mapped,
-    }
-}
-
+// The same requested gain (hundredths of unity) drives Clean and RAW.
+// Peak reduction is applied in the DSP without modifying the stored request.
 fn display_boost_percent(display_percent: u16) -> u16 {
     let value = display_percent.min(MAX_VOLUME_PERCENT);
     if value <= 100 {
@@ -8549,11 +8542,6 @@ fn suggested_volume(value: u16, peak: f32) -> Option<u16> {
         }
     }
     Some(lo)
-}
-
-#[cfg(test)]
-fn dsp_boost_percent(display_percent: u16, amp_enabled: bool) -> u16 {
-    dsp_boost_percent_with_cap(display_percent, amp_enabled, None)
 }
 
 #[allow(dead_code)]
@@ -9188,16 +9176,13 @@ mod tests {
 
     #[test]
     fn dsp_amp_maps_the_display_scale_to_fifty_db_at_maximum() {
-        assert_eq!(dsp_boost_percent(0, true), 0);
-        assert_eq!(dsp_boost_percent(10, true), 10);
-        assert_eq!(dsp_boost_percent(40, true), 40);
-        assert_eq!(dsp_boost_percent(100, true), 100);
-        assert_eq!(dsp_boost_percent(1000, true), 31_623);
-        assert_eq!(dsp_boost_percent(2000, true), 31_623);
-        assert_eq!(dsp_boost_percent(5000, true), 31_623);
-        assert_eq!(dsp_boost_percent(6000, true), 31_623);
-
-        let max_gain = f32::from(dsp_boost_percent(1000, true)) / 100.0;
+        for (slider, expected) in [
+            (0, 0), (10, 10), (40, 40), (100, 100), (200, 190), (400, 681),
+            (600, 2448), (1000, 31_623), (2000, 31_623), (5000, 31_623), (6000, 31_623),
+        ] {
+            assert_eq!(display_boost_percent(slider), expected);
+        }
+        let max_gain = f32::from(display_boost_percent(1000)) / 100.0;
         let max_db = 20.0 * max_gain.log10();
         assert!(
             (max_db - 50.0).abs() < 0.01,
@@ -9206,7 +9191,8 @@ mod tests {
 
         let mut previous = 0;
         for value in 0..=MAX_VOLUME_PERCENT {
-            let boosted = dsp_boost_percent(value, true);
+            let boosted = display_boost_percent(value);
+            assert!(boosted <= volume_boss_dsp::MAX_BOOST_PERCENT);
             assert!(boosted >= previous, "Amp curve fell at {value}%");
             previous = boosted;
         }
@@ -9243,7 +9229,8 @@ mod tests {
         assert_eq!(amp_meter_text(400, 0.5, 0.6), "Peak -6.0 dBFS");
         let advice = suggested_volume(400, 2.).unwrap();
         assert!(advice < 400);
-        assert_eq!(amp_meter_text(400, 1.5, 2.), format!("OVER +3.5 dBFS · try {advice}%"));
+        assert_eq!(amp_meter_text(400, 1.5, 2.), format!("OVER +6.0 dBTP · try {advice}%"));
+        assert_eq!(amp_meter_text(400, 2., 2.), format!("OVER +6.0 dBFS · try {advice}%"));
         assert_eq!(amp_meter_text(400, 0.9, 2.), format!("OVER +6.0 dBTP · try {advice}%"));
     }
 
@@ -9255,17 +9242,6 @@ mod tests {
             assert!(f32::from(display_boost_percent(recommended)) * peak / 31623.0 <= 0.951);
         }
         assert_eq!(display_boost_percent(1000), 31623);
-    }
-
-    #[test]
-    fn disabling_amp_keeps_raw_boost_without_cap_for_external_amp() {
-        for value in [0, 10, 40, 100, 200, 400, 600, 800, 1000] {
-            assert_eq!(
-                dsp_boost_percent(value, false),
-                display_boost_percent(value)
-            );
-        }
-        assert_eq!(dsp_boost_percent(6000, false), 31_623);
     }
 
     #[test]
@@ -9313,6 +9289,63 @@ mod tests {
             Some("volume-tools.exe")
         ));
         assert!(!is_matching_executable_name("notepad.exe", None));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn held_peak_uses_maximum_true_peak_in_either_order_and_expires() {
+        use volume_tools_router::{MeterReading, measure_peak};
+        let tag = |r: MeterReading| MeterReading { gain: 100, generation: 1, ..r };
+        let a = tag(measure_peak(&[0.85, 0.85, -0.85], 1));
+        let b = tag(measure_peak(&[0.95, 0.60], 1));
+        let quiet = tag(measure_peak(&[0.1], 1));
+        let t = Instant::now();
+        assert!(a.output < b.output && a.true_peak > b.true_peak && b.true_peak > 1.0);
+        for [first, second] in [[a, b], [b, a]] {
+            let mut h = OverloadHistory::default();
+            h.update(t, 100, first);
+            let held = h.update(t + Duration::from_secs(1), 100, second);
+            assert_eq!(held, a);
+            assert_eq!(suggested_volume(100, held.true_peak), Some(72));
+            assert_eq!(h.update(t + Duration::from_secs(5), 100, quiet), second);
+            assert_eq!(h.update(t + Duration::from_secs(6), 100, quiet), quiet);
+        }
+        let mut h = OverloadHistory::default();
+        h.update(t, 100, a);
+        let protected = MeterReading { protected: true, ..quiet };
+        assert_eq!(h.update(t, 100, protected), protected);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn clean_output_preference_is_independent_of_amp_and_raw_is_guarded() {
+        assert!(load_clean_output());
+        for clean in [false, true] {
+            setting_values::write(CLEAN_OUTPUT_VALUE, u32::from(clean));
+            for amp in [false, true] {
+                let settings = load_audiophile_settings(amp);
+                assert_eq!(settings.clean_output(), clean);
+                assert_eq!(settings.enabled, amp);
+            }
+        }
+        assert!(allow_clean_switch(false, 1000, 31623));
+        assert!(!allow_clean_switch(true, 101, 100));
+        assert!(!allow_clean_switch(true, 100, 31623));
+        assert!(allow_clean_switch(true, 100, 100));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn amp_renderer_and_device_formats_describe_the_opened_path() {
+        use volume_tools_router::{CHANNEL_MASK_5_1_2, CHANNEL_MASK_7_1, CHANNEL_MASK_7_1_4};
+        assert_eq!(renderer_text(2, 8, CHANNEL_MASK_7_1, true), "Stereo · Front pair");
+        assert_eq!(renderer_text(6, 8, CHANNEL_MASK_7_1, true), "3D · 7.1");
+        assert_eq!(renderer_text(8, 8, CHANNEL_MASK_5_1_2, true), "3D · 5.1.2");
+        assert_eq!(renderer_text(8, 12, CHANNEL_MASK_7_1_4, true), "3D · 7.1.4");
+        assert_eq!(renderer_text(8, 2, 3, false), "Downmix");
+        assert_eq!(format_resolution(48000, 24, false), "24-bit PCM · 48 kHz");
+        assert_eq!(format_resolution(44100, 32, true), "32-bit float · 44.1 kHz");
+        assert_eq!(format_resolution(0, 0, false), "Unavailable");
     }
 
     #[cfg(windows)]
@@ -9716,6 +9749,7 @@ mod tests {
         assert_eq!(AMP_SETTINGS_CARD_HEIGHT, 200.0);
 
         let mut amp_enabled = true;
+        let mut clean = true;
         let telemetry = engine_control::DirectDriveTelemetry::default();
         let mut used_height = 0.0_f32;
 
@@ -9737,7 +9771,7 @@ mod tests {
                 ui.set_min_height(inner_height);
                 ui.set_max_height(inner_height);
                 let top = ui.cursor().top();
-                render_amp_settings_body(ui, telemetry, 1000, &mut amp_enabled);
+                render_amp_settings_body(ui, telemetry, 1000, &mut amp_enabled, &mut clean);
                 used_height = ui.cursor().top() - top;
             });
         });
@@ -9749,6 +9783,7 @@ mod tests {
 
         let mut bypass_height = 0.0_f32;
         amp_enabled = false;
+        clean = false;
         let raw_bypass = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -9767,7 +9802,7 @@ mod tests {
                 ui.set_min_height(inner_height);
                 ui.set_max_height(inner_height);
                 let top = ui.cursor().top();
-                render_amp_settings_body(ui, telemetry, 1000, &mut amp_enabled);
+                render_amp_settings_body(ui, telemetry, 1000, &mut amp_enabled, &mut clean);
                 bypass_height = ui.cursor().top() - top;
             });
         });
@@ -9795,11 +9830,14 @@ mod tests {
             "Power Gain text must be removed"
         );
 
-        assert!(texts.iter().any(|(t, _, _)| t == "Pending · Restoration · Linear gain"));
+        assert!(texts.iter().any(|(t, _, _)| t == "Pending · Restoration · Clean"));
+        assert!(texts.iter().any(|(t, _, _)| t == "For RAW, lower to 100%"));
         let bypass_texts = collect_texts(&bypass_output.shapes);
         for labels in [&texts, &bypass_texts] {
             assert!(labels.iter().any(|(t, _, _)| t.contains("316.23×") && t.contains("+50.0 dB digital")));
-            assert!(!labels.iter().any(|(t, _, _)| t.contains("Peak protection") || t.contains("Limit −")));
+            for required in ["Clean output", "Target", "Windows mix", "Route"] {
+                assert!(labels.iter().any(|(t, _, _)| t == required), "Missing {required}");
+            }
         }
         for removed in ["Restore", "Testing", "A/B", "R128", "2×"] {
             assert!(
@@ -9815,27 +9853,7 @@ mod tests {
             !bypass_texts.iter().any(|(t, _, _)| t == "Speaker"),
             "Speaker calibration row must be removed"
         );
-        assert!(bypass_texts.iter().any(|(t, _, _)| t == "Pending · Direct · Linear gain"));
-    }
-
-    #[test]
-    fn dsp_boost_percent_with_cap_keeps_legacy_cap_math_isolated() {
-        assert_eq!(super::dsp_boost_percent_with_cap(1000, true, None), 31_623);
-        assert_eq!(
-            super::dsp_boost_percent_with_cap(1000, true, Some(300)),
-            300
-        );
-        assert_eq!(
-            super::dsp_boost_percent_with_cap(1000, true, Some(100)),
-            31_623,
-            "an inconclusive unity-only calibration must not disable boost"
-        );
-        assert_eq!(super::dsp_boost_percent_with_cap(80, true, Some(300)), 80);
-        // With Enable OFF (external hardware amp bypass), full 800%/1000% boost still passes uncapped.
-        assert_eq!(
-            super::dsp_boost_percent_with_cap(1000, false, Some(300)),
-            31_623
-        );
+        assert!(bypass_texts.iter().any(|(t, _, _)| t == "Pending · Direct · RAW"));
     }
 
     #[cfg(windows)]
