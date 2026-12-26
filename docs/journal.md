@@ -3,6 +3,14 @@
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
 
+## 26 Aralık 2026 · Clean ve RAW tutarlılık deneyi
+
+**Kapsam.** [1.3.24 raporuna](dolby-atmos-karsilastirma-1.3.24.md#kazanc) ses aygıtı açmadan çalıştırılabilen Rust örneğini, beş sinyal ve kazanç koşulunu, ayrıca kanal düşüşleri için dört kabul örneğini ekledim. Uygulama kodu aynı sürümde. `cargo test --locked -p volume-tools-router --lib -- --test-threads=2` ile 108 test geçti, 5 isteğe bağlı test atlandı.
+
+**Tekrar ve sonuç.** `cargo build --locked --release -p volume-tools-router` ile oluşan kitaplığı kullanırken ilk `rustc` denemeleri Cargo dizin yapısı, Windows komut satırı uzunluğu, eksik makro ve LTO ayarı nedeniyle E0463 ve LNK1107 verdi. Bağımlılıkları bir yanıt dosyasından okuyup `-Clto=thin -Ccodegen-units=1` ile yeniden derledim. `target/spatial-audit/gain-study.exe` ve rapordaki çalıştırma örneği aynı sayıları üretti. Gecikme hizalandıktan sonra paket büyüklükleri arasında 30/30 eşleşme sağlandı. %100’de sekiz eşzamanlı kanalı toplarken RAW +8,73 dBFS, Clean −2,57 dBFS örnek tepesi verdi. Sıradaki doğrulama bağımsız bir tepe ölçeri, fiziksel uç ve dinleyici deneylerini kapsıyor.
+
+**Ek doğrulama.** Aynı on stereo çıkışı `target/spatial-audit/gain-crosscheck.exe` üzerinden bellekte NumPy 2.5.4 ile 8×, 16× ve 32× örnekleyerek hesapladım. 32× sonucunda beş Clean örneği tam ölçeğin altında kaldı. En yüksek tepe −1,42 dB, VT tahmininden fark yaklaşık 0,19 dB. Raporun yerel bağlantıları, beş tablosu ve ölçüm hücreleri kontrol edildi.
+
 ## 26 Aralık 2026 · 1.3.24 için Dolby Atmos karşılaştırması
 
 **Kapsam.** [Türkçe rapor](dolby-atmos-karsilastirma-1.3.24.md) için ekli dört belgeyi, güncel ses yolunu ve Dolby, Microsoft, ITU belgelerini inceledim. README’ye güncel rapor bağlantısı eklendi. `git fetch origin`, `git log -5`, dal karşılaştırması ve `.agents/qa.ps1 status` ile kaynak tabanı `b282b45` doğrulandı. [Windows QA](https://github.com/crzyprty/Volume-Tools/actions/runs/51957841877) başarılı, yayın işi atlanmış. İnceleme gününde son genel yükleyici [v1.3.14](https://github.com/crzyprty/Volume-Tools/releases/tag/v1.3.14).
