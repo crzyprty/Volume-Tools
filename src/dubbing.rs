@@ -39,7 +39,7 @@ impl VoiceMode {
 pub enum TranslationProvider {
     #[default]
     Local,
-    Google,
+    OpenRouter,
     AiStudio,
     DeepL,
     Microsoft,
@@ -53,7 +53,7 @@ pub enum TranslationProvider {
 impl TranslationProvider {
     pub const SERVICES: [Self; 10] = [
         Self::Local,
-        Self::Google,
+        Self::OpenRouter,
         Self::AiStudio,
         Self::DeepL,
         Self::Microsoft,
@@ -67,7 +67,7 @@ impl TranslationProvider {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Local => "Local",
-            Self::Google => "Google Cloud Translation",
+            Self::OpenRouter => "OpenRouter",
             Self::AiStudio => "Google AI Studio",
             Self::DeepL => "DeepL",
             Self::Microsoft => "Microsoft Translator",
@@ -92,7 +92,7 @@ impl TranslationProvider {
     fn from_registry(value: &str) -> Self {
         match value.to_ascii_lowercase().as_str() {
             "local" => Self::Local,
-            "google cloud translation" => Self::Google,
+            "openrouter" => Self::OpenRouter,
             "google" | "gemini" | "google ai studio" | "ai studio" | "google gemini" => Self::AiStudio,
             "deepl" => Self::DeepL,
             "microsoft translator" => Self::Microsoft,
@@ -114,7 +114,14 @@ struct ChatEndpoint {
     default_model: &'static str,
 }
 
-const CHAT_ENDPOINTS: [ChatEndpoint; 4] = [
+const CHAT_ENDPOINTS: [ChatEndpoint; 5] = [
+    ChatEndpoint {
+        provider: TranslationProvider::OpenRouter,
+        base: "https://openrouter.ai/api/v1",
+        key_value: "OpenRouterTranslationKeyProtected",
+        model_value: "OpenRouterTranslationModel",
+        default_model: "openai/gpt-4.1-mini",
+    },
     ChatEndpoint {
         provider: TranslationProvider::OpenAi,
         base: "https://api.openai.com/v1",
@@ -164,7 +171,6 @@ pub struct TranslationSettings {
     pub custom_api_key: String,
     pub custom_endpoint: String,
     pub custom_model: String,
-    pub google_cloud_key: String,
 }
 
 impl TranslationSettings {
@@ -193,7 +199,6 @@ impl Default for TranslationSettings {
             custom_api_key: String::new(),
             custom_endpoint: "http://127.0.0.1:11434/v1/chat/completions".to_string(),
             custom_model: String::new(),
-            google_cloud_key: String::new(),
         }
     }
 }
@@ -209,7 +214,6 @@ const MICROSOFT_REGION_VALUE: &str = "MicrosoftTranslatorRegion";
 const CUSTOM_KEY_VALUE: &str = "CustomApiKeyProtected";
 const CUSTOM_ENDPOINT_VALUE: &str = "CustomTranslationEndpoint";
 const CUSTOM_MODEL_VALUE: &str = "CustomTranslationModel";
-const GOOGLE_CLOUD_KEY_VALUE: &str = "GoogleCloudTranslationKeyProtected";
 
 fn normalize_gemini_model(model: &str) -> String {
     let model = model.trim().strip_prefix("models/").unwrap_or(model.trim());
@@ -330,7 +334,6 @@ pub fn get_translation_settings() -> TranslationSettings {
         custom_model: key
             .get_value::<String, _>(CUSTOM_MODEL_VALUE)
             .unwrap_or_default(),
-        google_cloud_key: read_protected_value(&key, GOOGLE_CLOUD_KEY_VALUE),
     }
 }
 
@@ -347,6 +350,7 @@ fn validate_provider(settings: &TranslationSettings) -> Result<(), String> {
             microsoft_region(&settings.microsoft_region)?;
         }
         provider @ (TranslationProvider::OpenAi
+        | TranslationProvider::OpenRouter
         | TranslationProvider::Groq
         | TranslationProvider::Mistral
         | TranslationProvider::DeepSeek) => {
@@ -360,9 +364,6 @@ fn validate_provider(settings: &TranslationSettings) -> Result<(), String> {
             }
         }
         TranslationProvider::Custom => validate_custom_configuration(settings)?,
-        TranslationProvider::Google => {
-            require_service_key(&settings.google_cloud_key, settings.provider)?;
-        }
         TranslationProvider::Local => {}
     }
     Ok(())
@@ -500,7 +501,6 @@ pub fn save_translation_settings(settings: &TranslationSettings) -> Result<(), S
         (DEEPL_KEY_VALUE, settings.deepl_api_key.as_str()),
         (MICROSOFT_KEY_VALUE, settings.microsoft_api_key.as_str()),
         (CUSTOM_KEY_VALUE, settings.custom_api_key.as_str()),
-        (GOOGLE_CLOUD_KEY_VALUE, settings.google_cloud_key.as_str()),
     ]
     .into_iter()
     .chain(

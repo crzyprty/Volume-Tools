@@ -38,8 +38,9 @@ fn saved_provider_labels_round_trip() {
     );
     assert_eq!(
         TranslationProvider::from_registry("Google Cloud Translation"),
-        TranslationProvider::Google
+        TranslationProvider::Local
     );
+    assert_eq!(TranslationProvider::SERVICES[1], TranslationProvider::OpenRouter);
     assert_eq!(
         TranslationProvider::from_registry("Auto (online)"),
         TranslationProvider::Local
@@ -701,17 +702,15 @@ pub(super) fn provider_fixture() -> Option<&'static ureq::Agent> {
             let provider = EXPECT_PROVIDER.get().unwrap();
             let url = url::Url::parse(request.url()).unwrap();
             let (host,auth,reply) = match provider {
-                Google => ("translation.googleapis.com", Some(("X-Goog-Api-Key","fixture")),
-                    r#"{"data":{"translations":[{"translatedText":"Merhaba"}]}}"#),
                 AiStudio => ("generativelanguage.googleapis.com", Some(("x-goog-api-key","fixture")),
                     r#"{"candidates":[{"content":{"parts":[{"text":"Merhaba"}]}}]}"#),
                 Microsoft => ("api.cognitive.microsofttranslator.com", Some(("Ocp-Apim-Subscription-Key","fixture")),
                     r#"[{"translations":[{"text":"Merhaba"}]}]"#),
                 DeepL => ("api.deepl.com", Some(("Authorization","DeepL-Auth-Key fixture")),
                     r#"{"translations":[{"text":"Merhaba"}]}"#),
-                OpenAi | Mistral | Groq | DeepSeek | Custom => {
+                OpenRouter | OpenAi | Mistral | Groq | DeepSeek | Custom => {
                     let host = match provider {
-                        OpenAi => "api.openai.com", Mistral => "api.mistral.ai", Groq => "api.groq.com",
+                        OpenRouter => "openrouter.ai", OpenAi => "api.openai.com", Mistral => "api.mistral.ai", Groq => "api.groq.com",
                         DeepSeek => "api.deepseek.com", Custom => "example.invalid", _=>unreachable!(),
                     };
                     assert!(url.path().ends_with("/chat/completions"));
@@ -732,7 +731,7 @@ fn provider_dispatch_with_synthetic_responses() {
         if provider == TranslationProvider::Local {continue;}
         EXPECT_PROVIDER.set(Some(provider));
         let mut s=TranslationSettings {
-            provider, google_cloud_key:"fixture".into(), gemini_api_key:"fixture".into(), deepl_api_key:"fixture".into(),
+            provider, gemini_api_key:"fixture".into(), deepl_api_key:"fixture".into(),
             microsoft_api_key:"fixture".into(), custom_api_key:"fixture".into(),
             custom_endpoint:"https://example.invalid/v1/chat/completions".into(),
             custom_model:"demo".into(),..Default::default()

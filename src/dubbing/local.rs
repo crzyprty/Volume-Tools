@@ -48,6 +48,7 @@ pub(super) fn translate(
     dst: &str,
     model: Mt,
 ) -> std::result::Result<String, String> {
+    let model = model.route(Some(src), dst);
     if let Some(pair) = model.pair() {
         let src = src.split('-').next().unwrap_or(src);
         let dst = dst.split('-').next().unwrap_or(dst);
@@ -128,7 +129,7 @@ impl Translator {
                 .ok_or("Missing unknown token")?;
             json["model"]["unk_id"] = unk.into();
         }
-        if mt == Mt::M2M {
+        if mt.pair().is_none() {
             let model = &mut json["model"];
             let mut merges = model["merges"].take();
             let vocab = model["vocab"].as_object().ok_or("Missing vocabulary")?;
@@ -147,11 +148,12 @@ impl Translator {
                 });
             model["merges"] = merges;
         }
+        let files = mt.pack().1;
         Ok(Self {
             pair: mt.pair(),
             tokenizer: Tokenizer::from_bytes(serde_json::to_vec(&json)?)?,
-            encoder: session("encoder_model_quantized.onnx")?,
-            decoder: session("decoder_model_merged_quantized.onnx")?,
+            encoder: session(files.iter().find(|f| f.name.starts_with("encoder_model")).unwrap().name)?,
+            decoder: session(files.iter().find(|f| f.name.starts_with("decoder_model_merged")).unwrap().name)?,
         })
     }
     fn lang(&self, code: &str) -> Result<i64> {
@@ -195,6 +197,7 @@ impl Translator {
         // The first pass consumes </s> and the target language. Subsequent
         // passes reuse encoder keys and append only one decoder token.
         let mut cache: Vec<(String, DynValue)> = Vec::with_capacity(48);
+        let fp16 = hidden["last_hidden_state"].try_extract_tensor::<half::f16>().is_ok();
         for layer in 0..layers {
             for kind in [
                 "decoder.key",
@@ -204,7 +207,11 @@ impl Translator {
             ] {
                 cache.push((
                     format!("{layer}.{kind}"),
-                    Tensor::from_array(([1, heads, 0, 64], Vec::<f32>::new()))?.into_dyn(),
+                    if fp16 {
+                        Tensor::from_array(([1, heads, 0, 64], Vec::<half::f16>::new()))?.into_dyn()
+                    } else {
+                        Tensor::from_array(([1, heads, 0, 64], Vec::<f32>::new()))?.into_dyn()
+                    },
                 ));
             }
         }
@@ -233,8 +240,15 @@ impl Translator {
                 args.push((format!("past_key_values.{key}"), value.into()));
             }
             let mut out = self.decoder.run(args)?;
-            let (shape, logits) = out["logits"].try_extract_tensor::<f32>()?;
-            let row = &logits[logits.len() - shape[2] as usize..];
+            let converted;
+            let row = if let Ok((shape, logits)) = out["logits"].try_extract_tensor::<f32>() {
+                &logits[logits.len() - shape[2] as usize..]
+            } else {
+                let (shape, logits) = out["logits"].try_extract_tensor::<half::f16>()?;
+                converted = logits[logits.len() - shape[2] as usize..].iter()
+                    .map(|v| v.to_f32()).collect::<Vec<_>>();
+                &converted[..]
+            };
             let mut next = eos;
             let mut best = f32::NEG_INFINITY;
             for (i, &v) in row.iter().enumerate().take(limit).skip(eos as usize) {

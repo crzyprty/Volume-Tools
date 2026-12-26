@@ -125,3 +125,11 @@ Bu tabloyu `.agents/qa.ps1` günceller. `+local` işareti henüz commit edilmemi
 | 2026-12-26 08:38:29Z | 63d4268d291a+local | cargo test --workspace --locked --no-fail-fast | 0 | 93 |
 | 2026-12-26 08:39:30Z | 63d4268d291a+local | npm.cmd test | 0 | 42 |
 | 2026-12-26 08:39:39Z | 63d4268d291a+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 236 |
+| 2026-12-26 08:50:26Z | 4071e9ddeca3+local | powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\prepare-vad.ps1 | 0 | 0 |
+| 2026-12-26 08:51:15Z | 4071e9ddeca3+local | npm.cmd test | 0 | 50 |
+| 2026-12-26 08:51:26Z | 4071e9ddeca3+local | cargo test --workspace --locked --no-fail-fast | 101 | 72 |
+| 2026-12-26 08:50:56Z | 4071e9ddeca3+local | cmd.exe /d /c scripts\build-setup.cmd | 101 | 125 |
+| 2026-12-26 08:54:52Z | 4071e9ddeca3+local | cargo test --workspace --locked --no-fail-fast | 0 | 80 |
+| 2026-12-26 08:56:02Z | 4071e9ddeca3+local | cargo test --workspace --locked --no-fail-fast | 0 | 60 |
+| 2026-12-26 08:57:01Z | 4071e9ddeca3+local | npm.cmd test | 0 | 42 |
+| 2026-12-26 08:55:59Z | 4071e9ddeca3+local | cmd.exe /d /c scripts\build-setup.cmd | 0 | 256 |

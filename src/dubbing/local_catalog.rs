@@ -5,7 +5,7 @@ pub(super) struct Pair {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mt {
- #[default] M2M, Hy, Hy7,
+ #[default] M2M, Hy, Hy7, Opus, M2Fp32, M2Fp16, M2Q4, M2Bnb4, M2Int8, M2Uint8,
  OpusArEn,
  OpusCsEn,
  OpusDeEn,
@@ -36,6 +36,13 @@ pub enum Mt {
 }
 impl Mt {
  pub const MENU:&'static [(Self,&'static str,&'static str)]=&[
+    (Self::Opus,"OPUS","Selected pair only · Auto or unavailable pair uses M2M100"),
+    (Self::M2Fp32,"M2M100 FP32","2482 MB · Multilingual · CPU"),
+    (Self::M2Fp16,"M2M100 FP16","1244 MB · Multilingual · CPU"),
+    (Self::M2Q4,"M2M100 Q4","1289 MB · Multilingual · CPU"),
+    (Self::M2Bnb4,"M2M100 BNB4","1267 MB · Multilingual · CPU"),
+    (Self::M2Int8,"M2M100 INT8","1152 MB · Multilingual · CPU"),
+    (Self::M2Uint8,"M2M100 UINT8","1152 MB · Multilingual · CPU"),
     (Self::M2M,"M2M100","640 MB · Multilingual · CPU"),
     (Self::Hy7,"Hy-MT3 7B","4.31 GB · Multilingual · CPU Q4/F16"),
     (Self::Hy,"Hy-MT3 1.8B","1.26 GB · Multilingual · CPU INT4"),
@@ -68,7 +75,7 @@ impl Mt {
     (Self::OpusZhEn,"OPUS ZH → EN","119 MB · Only ZH → EN · CPU INT8"),
 ];pub(super) fn pair(self)->Option<&'static Pair> {
  match self {
-    Self::M2M|Self::Hy|Self::Hy7=>None,
+    Self::Opus|Self::M2Fp32|Self::M2Fp16|Self::M2Q4|Self::M2Bnb4|Self::M2Int8|Self::M2Uint8|Self::M2M|Self::Hy|Self::Hy7=>None,
     Self::OpusArEn=>Some(&Pair{source:"ar",target:"en",start:62833,folder:"opus-ar-en",files:&[
     Model {name:"decoder_model_merged_quantized.onnx", bytes:59094632, sha256:"cdb25ae736afe9d48035b0ea311ab4b25f315810fab7f3c6f6cb0d8d87af35fa", url:"https://huggingface.co/Xenova/opus-mt-ar-en/resolve/09c7556866400dcc53562ba8d7035119e7d9a2c1/onnx/decoder_model_merged_quantized.onnx"},
     Model {name:"encoder_model_quantized.onnx", bytes:51790238, sha256:"d9b0d612acff86cf87634b49bda566d1ef39b312837de549786ea18fecefc708", url:"https://huggingface.co/Xenova/opus-mt-ar-en/resolve/09c7556866400dcc53562ba8d7035119e7d9a2c1/onnx/encoder_model_quantized.onnx"},
@@ -206,8 +213,40 @@ impl Mt {
 ]}),
  }
  }
- fn pack(self)->(&'static str,&'static [Model]){
-    match self { Self::M2M=>(MT_DIR,&MT),Self::Hy=>(HY_DIR,&HY),Self::Hy7=>("hy7",HY7),other=>{let p=other.pair().unwrap();(p.folder,p.files)}}
+ pub(super) fn pack(self)->(&'static str,&'static [Model]){
+    match self {
+    Self::Opus=>self.saved_route().pack(),
+    Self::M2Fp32=>("m2m100-418m-fp32-v2",&[
+        MT[0],
+        mt_file!("encoder_model.onnx","onnx/",1133698852,"2aaf1612c2738dec7de0a12d3f5ebb1168a38b735a33db5be7719dd669750544"),
+        mt_file!("decoder_model_merged.onnx","onnx/",1340271309,"22acc8d593ed1dfa9c45645c1f36ec4b9ed8ce721764509f465d7160eea78453"),
+    ]),
+    Self::M2Fp16=>("m2m100-418m-fp16-v2",&[
+        MT[0],
+        mt_file!("encoder_model_fp16.onnx","onnx/",567035610,"78ea1f26c05e4cab27ee6ee509ff745207b26a04ca78e5b9a5627726b57a62df"),
+        mt_file!("decoder_model_merged_fp16.onnx","onnx/",668587662,"ce5ec7a12591f47313c81cb56fa7f500b01adba9b5e8ac9a4f6530e24d5e7ef1"),
+    ]),
+    Self::M2Q4=>("m2m100-418m-q4-v2",&[
+        MT[0],
+        mt_file!("encoder_model_q4.onnx","onnx/",624093840,"d3ec83275d392733eb18442a8259cb8a5944c4e529b013d6ab90577e5f3b80f7"),
+        mt_file!("decoder_model_merged_q4.onnx","onnx/",656646257,"70d561874ebdf84d2e7503a313551ce41d2f269820644068c0b0df98ff629c00"),
+    ]),
+    Self::M2Bnb4=>("m2m100-418m-bnb4-v2",&[
+        MT[0],
+        mt_file!("encoder_model_bnb4.onnx","onnx/",614657244,"95b2abf420afefef540d7e1248e61faf2649747f545afa3b88c3b1c2e63b2c6e"),
+        mt_file!("decoder_model_merged_bnb4.onnx","onnx/",644065181,"17c0aa81c37bd752821bc80a3fba94c0402c2a1c2598570b90d03460c40e68b3"),
+    ]),
+    Self::M2Int8=>("m2m100-418m-int8-v2",&[
+        MT[0],
+        mt_file!("encoder_model_int8.onnx","onnx/",284068198,"b47e2d5f3fe1123a8916a30ac0cf648870faef00d33fbd06afa9a333d8a3c457"),
+        mt_file!("decoder_model_merged_int8.onnx","onnx/",860415003,"2974783b0627ef59fff6ccc89eb538efe27cf82599c837546d2cd85c081ae31d"),
+    ]),
+    Self::M2Uint8=>("m2m100-418m-uint8-v2",&[
+        MT[0],
+        mt_file!("encoder_model_uint8.onnx","onnx/",284068234,"ec62f7c0df5a36f8139b12482e20c1f5a815274d8b322c80795d166f4efc9c6d"),
+        mt_file!("decoder_model_merged_uint8.onnx","onnx/",860415056,"bd8572e9b92534880472b7433e72a4423e182c6be0e421745343cd5bf1ca3624"),
+    ]),
+    Self::M2M=>(MT_DIR,&MT),Self::Hy=>(HY_DIR,&HY),Self::Hy7=>("hy7",HY7),other=>{let p=other.pair().unwrap();(p.folder,p.files)}}
  }
 }
 const SUPER2:&[Model]=&[

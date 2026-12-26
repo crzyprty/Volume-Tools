@@ -2,6 +2,21 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 26 Aralık 2026 · 1.3.18 OpenRouter ve tek OPUS seçimi
+
+**Başlangıç** — git fetch origin, status ve log ile 4071e9d doğrulandı. Önceki Actions devam ediyordu. Yerel Mixkit kodu ve eski günlük kayıtları korundu, yeni commit dışında tutuldu. Yerel kurulum bu Mixkit değişikliğini de içeriyor.
+
+**Kapsam** — src/dubbing.rs, src/main.rs, src/dubbing/translate.rs ve tests.rs içinde ikinci sağlayıcı OpenRouter oldu. Ayrı korumalı anahtar ve model kaydı kullanıyor. Google Cloud Translation kaydı Local olarak açılıyor. Google AI Studio korunuyor. OpenRouter model dizininde openai/gpt-4.1-mini doğrulandı. Ücretli istek yapılmadı, sohbet bağlantısı yapay yanıtla denendi.
+
+**Yerel modeller** — src/dubbing altındaki local_catalog.rs, models.rs, local.rs ve pipeline.rs içinde 20 Speech, 10 Translate, 10 Voice seçeneği korundu. Tek OPUS seçeneği 27 yönü kapsıyor. Eski yön kayıtları tek seçeneğe taşınıyor. Otomatik kaynak ve eşleşmeyen yönler M2M100 kullanıyor. Yalnızca seçilen çeviri paketi indiriliyor. M2M100 için altı ek hassasiyet sürümü tanımlandı. Hugging Face sabit sürümündeki 12 dosyanın boyut ve SHA-256 alanları ile HTTP 206 yanıtları doğrulandı. Tam ağırlıklar indirilmedi. Tüm sürümlerle gerçek çeviri ve canlı mikrofon doğrulaması sonraki adım. README, yardım, gizlilik, qa/web/help.spec.js, Cargo paketleri ve kilitleri, build.rs ve Inno sürümü güncellendi.
+
+**Testler** — .agents/qa.ps1 prepare ve scripts/prepare-ort.ps1 çalıştı. İlk rust ve setup denemelerinde CMake Visual Studio ile mevcut Ninja önbelleği çakıştı. Developer PowerShell ve Ninja ile tekrarlandı. Son Rust testlerinde 499 geçti, 68 atlandı. npm ci --ignore-scripts ve .agents/qa.ps1 web ile Chrome 6/6 geçti. Son .agents/qa.ps1 setup ve scripts/build-setup.cmd başarılı. Kullanılmayan kod uyarıları var. DSP ve RAW kontrolleri geçti. Get-AuthenticodeSignature ve Get-FileHash ile 1.3.18.0 kurulumları denetlendi.
+
+- VolumeTools-Setup.exe imzasız, SHA-256 236F50307DB88E37283635EF1D53FCDC248EDCB1982ADF3C8E180FEE2D6D83CB
+- VolumeTools-Setup-Test.exe yerel test imzası geçerli, SHA-256 6F02F6CEB921FB29F3F093D1C984F9965A74EEC4D1089013576D8720FAB597FE
+
+**Sonraki adım** — git diff --cached --check, push, fetch ve uzak ağaç karşılaştırması sonrası Windows Actions sonucunu izleyin.
+
 ## 26 Aralık 2026 · 1.3.17 kaynaklar, yerel çeviri ve seslendirme
 
 **Başlangıç** — git fetch origin, status ve log ile 63d4268 doğrulandı. Önceki Windows denetimi 51920600542 başarılı. Daha önceki yerel Mixkit değişikliği, günlük ve konsol kayıtları korundu. Kurulum çalışma kopyasındaki Mixkit değişikliğini de içerir.

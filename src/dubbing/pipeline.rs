@@ -243,11 +243,12 @@ fn translate_lines(rx: Receiver<Job<Line>>, tx: SyncSender<Job<Translation>>, ac
     let mut last = None;
     let mut cfg = get_translation_settings();
     if active.load(Ordering::Acquire) && cfg.provider == TranslationProvider::Local {
-        let _ = super::local::prepare(cfg.local.mt);
+        let _ = super::local::prepare(cfg.local.mt.saved_route());
     }
     while let Some(job) = receive(&rx, active) {
         if last != Some(job.route.revision) {
             cfg = get_translation_settings();
+            cfg.local.mt = cfg.local.mt.route(job.route.source.as_deref(), &job.route.locale);
             if cfg.provider != TranslationProvider::Local {
                 super::local::release();
             }

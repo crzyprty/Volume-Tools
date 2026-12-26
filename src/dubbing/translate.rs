@@ -3,14 +3,6 @@
 use super::*;
 use serde_json::json;
 
-fn google_tag(code: &str) -> &str {
-    match code {
-        "zh" => "zh-CN",
-        "zh-HK" => "zh-TW",
-        other => other,
-    }
-}
-
 fn checked(input: &str, result: &str) -> Result<String, String> {
     let result = result.trim();
     let lower = result.to_lowercase();
@@ -71,18 +63,6 @@ pub(super) fn translate_text(
             require_service_key(&cfg.microsoft_api_key, provider)?,
             &cfg.microsoft_region,
         ),
-        Google => request_text_translation(
-            http_agent()
-                .post("https://translation.googleapis.com/language/translate/v2")
-                .set(
-                    "X-Goog-Api-Key",
-                    require_service_key(&cfg.google_cloud_key, provider)?,
-                ),
-            json!({"q": text,"source":google_tag(src),"target":google_tag(dst),"format":"text"}),
-            "/data/translations/0/translatedText",
-            provider,
-        )
-        .map(|s| clean_html_entities(&s)),
         DeepL => {
             let key = require_service_key(&cfg.deepl_api_key, provider)?;
             let from = src.split('-').next().unwrap_or(src).to_ascii_uppercase();
@@ -95,7 +75,7 @@ pub(super) fn translate_text(
                 provider,
             )
         }
-        OpenAi | Groq | Mistral | DeepSeek => {
+        OpenRouter | OpenAi | Groq | Mistral | DeepSeek => {
             let i = provider.chat_index().ok_or("Unknown provider")?;
             let chat = &cfg.chat[i];
             translate_chat(

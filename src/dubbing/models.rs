@@ -10,8 +10,9 @@ use ring::digest::{Context, SHA256};
 #[path = "phonemizer.rs"]
 pub(super) mod phonemizer;
 
-struct Model {
-    name: &'static str,
+#[derive(Clone, Copy)]
+pub(super) struct Model {
+    pub(super) name: &'static str,
     url: &'static str,
     bytes: u64,
     sha256: &'static str,
@@ -173,14 +174,28 @@ impl Mt {
         Self::Hy7,
         Self::Hy,
         Self::M2M,
-        Self::OpusEnZh,
-        Self::OpusZhEn,
-        Self::OpusEnEs,
-        Self::OpusEnFr,
-        Self::OpusEnDe,
-        Self::OpusEnAr,
-        Self::OpusTrEn,
+        Self::M2Fp32,
+        Self::M2Fp16,
+        Self::M2Int8,
+        Self::M2Uint8,
+        Self::M2Q4,
+        Self::M2Bnb4,
+        Self::Opus,
     ];
+
+    pub(super) fn route(self, source: Option<&str>, target: &str) -> Self {
+        if self != Self::Opus { return self; }
+        let Some(source) = source.map(language_code) else { return Self::M2M };
+        let target = language_code(target);
+        Self::MENU.iter().map(|row| row.0).find(|mt| {
+            mt.pair().is_some_and(|p| p.source == source && p.target == target)
+        }).unwrap_or(Self::M2M)
+    }
+
+    pub(super) fn saved_route(self) -> Self {
+        if self != Self::Opus { return self; }
+        self.route(super::get_source_lang().as_deref(), &super::target_locale())
+    }
 }
 impl Voice {
     pub const MENU: &'static [(Self, &'static str, &'static str)] = &[
@@ -461,10 +476,12 @@ impl Choices {
     }
 
     pub fn read(key: &winreg::RegKey) -> Self {
-        key.get_value::<String, _>("LocalModelsV1")
+        let mut choices: Self = key.get_value::<String, _>("LocalModelsV1")
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if choices.mt.pair().is_some() { choices.mt = Mt::Opus; }
+        choices
     }
     pub fn save(self, key: &winreg::RegKey) -> Result<(), String> {
         let raw = serde_json::to_string(&self).map_err(|e| e.to_string())?;
@@ -798,7 +815,7 @@ fn label(model: &Model) -> &'static str {
     if model.url.contains("/supertonic-2/") {
         return "Supertonic 2";
     }
-    if MT.iter().any(|m| m.sha256 == model.sha256) {
+    if model.url.contains("/m2m100_418M/") {
         return "M2M100";
     }
     if HY7.iter().any(|m| m.sha256 == model.sha256) {
@@ -943,10 +960,6 @@ pub fn sync_all() -> Result<(PathBuf, PathBuf), String> {
     attempt(&|| sync_pack(name, files))?;
     attempt(&|| sync_voice(choices.voice))?;
     attempt(&|| sync_pack(QDIR, &QWEN))?;
-    for mt in Mt::PICKS.into_iter().filter(|m| *m != choices.mt && *m != Mt::Hy7) {
-        let (name, files) = mt.pack();
-        attempt(&|| sync_pack(name, files))?;
-    }
     for voice in Voice::PICKS.into_iter().filter(|v| !v.pokka() && *v != choices.voice) {
         attempt(&|| sync_voice(voice))?;
     }
@@ -1204,7 +1217,7 @@ mod tests {
         }
         assert_eq!(
             Mt::PICKS
-                .map(|m| m.pack().0)
+                .map(|m| m.route(Some("en"), "fr").pack().0)
                 .into_iter()
                 .collect::<HashSet<_>>()
                 .len(),
@@ -1227,6 +1240,18 @@ mod tests {
             assert!(files.iter().all(|m| m.bytes > 0 && m.sha256.len() == 64
                 && m.url.ends_with(m.name) && !m.name.contains("..")));
         }
+    }
+
+    #[test]
+    fn one_opus_choice_resolves_each_available_pair() {
+        assert_eq!(Mt::PICKS.iter().filter(|m| **m == Mt::Opus || m.pair().is_some()).count(), 1);
+        for &(mt, _, _) in Mt::MENU {
+            if let Some(p) = mt.pair() {
+                assert_eq!(Mt::Opus.route(Some(p.source), p.target), mt);
+            }
+        }
+        assert_eq!(Mt::Opus.route(None, "en-US"), Mt::M2M);
+        assert_eq!(Mt::Opus.route(Some("en-US"), "tr-TR"), Mt::M2M);
     }
 
     #[test]
