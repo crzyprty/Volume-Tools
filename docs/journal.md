@@ -2,6 +2,23 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 26 Aralık 2026 · 1.3.22 kısa replikler, yerel sesler ve duvar kâğıdı
+
+**Başlangıç** — git fetch origin, status, log ve Actions kontrolüyle edebd00 esas alındı. Önceki iş akışı bekliyordu. Önceden var olan Mixkit çalışması ve kayıtları commit dışında korundu, yerel kurulumda mevcut.
+
+**Dublaj** — src/dubbing/input.rs ve pipeline.rs kısa konuşma veya akış kesilmesi sonrası beklemeyi 360 ms yerine 240 ms yaptı. Müzik altında son konuşma kontrolü 800 ms pencereyle 120 ms aralıkta çalışıyor. Yüksek efekt sonrası düşük seviyeleri korumak için enerji eşiği düşürüldü. Sürekli ses 4 saniyede kesiliyor. İlk denemede ara duraklama testi iki parça üretti. Orta uzunluktaki cümlelerin 2,5 saniyelik eşiğine dönülüp azami parça süresi 3,4 yerine 4 saniyeye ayarlandı. Kısa replik, efekt, duraklama ve veri kaybı testleri geçti. Gerçek oyun, mikrofon ve uçtan uca gecikme ölçümü yapılmadı.
+
+**Seçimler** — src/main.rs ve src/dubbing altındaki models, offline_catalog, phonemizer, smart_match dosyaları güncellendi. Set source kaldırıldı. Auto için on çok dilli seçim var. Elle dil isteyen eski seçim Auto altında Whisper Small Q5'e taşınır. Save, Update açıkken seçili paketlerin eşitlemesini başlatır. Voice içinde tek Pokka ve tek Supertonic var. İtalyanca Paola arşiv ve içerik özetleri doğrulandı. On seçenek yedi ayrı Piper sesi içeriyor. README, assets yardım ve gizlilik sayfaları, qa/web/help.spec.js ile sürüm dosyaları güncellendi.
+
+**Duvar kâğıdı** — src/wallpaper.rs içinde Live ve Static onar kaynak, ortak yalnız Wikimedia. curl ile video başlıkları denendi. static_menu_streams_distinct_images testinde on kaynaktan ikişer farklı görüntü açıldı. public_wallpaper_providers_return_playable_media önce Wikimedia arama yoğunluğu nedeniyle başarısız oldu. Daha küçük sorgu ve bilinen konularda doğrudan Commons kategori yedeği sonrası geçti.
+
+**Doğrulama** — prepare, prepare-ort.ps1, npm ci --ignore-scripts çalıştı. İlk katalog sayıları ve gizlilik sayfasındaki eksik Paola bilgisi düzeltildi. Son .agents/qa.ps1 rust 509 geçti, 71 atlandı. Chrome web 6/6, window_fit 3/3 ve git diff --cached --check geçti. VT_TEST_DUBBING_DIR altında verify_piper_cli dokuz paketi doğruladı. .agents/qa.ps1 setup ile DSP, RAW ve iki kurulum kontrol edildi. 1.3.22.0 SHA-256 özetleri aşağıda.
+
+- VolumeTools-Setup.exe (NotSigned) b683533ce2519f1ab0e961737a5df6173a321e37a441b9e86416b813ec7f97a4
+- VolumeTools-Setup-Test.exe (yerel test imzası Valid) ead09f55643e032cc203816fb8437dc3c2cba8b37eb3664556c8f42c898bf817
+
+**Sonraki adım** — Uzak ağaç ile Actions durumunu kontrol et. Oyun içi konuşma ve müzik karışımında gecikme ile yanlış tetiklemeleri ölç.
+
 ## 26 Aralık 2026 · 1.3.21 yerel dublaj listeleri
 
 **Başlangıç** — git status, fetch origin ve log ile 4ae229e doğrulandı. Önceki Actions bekliyordu. Önceden var olan Mixkit değişiklikleri ve günlük satırları commit dışında korundu. Yerel kurulum bu Mixkit kodunu içerir.

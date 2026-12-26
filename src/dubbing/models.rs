@@ -134,6 +134,7 @@ pub enum Voice {
     Siwis,
     Davefx,
     Irina,
+    Paola,
 }
 impl Asr {
     // Automatic and source-guided recognizers both run locally.
@@ -149,6 +150,14 @@ impl Asr {
         Self::Small,
         Self::Tiny,
     ];
+
+    pub fn picks_for(source: Option<&str>) -> [Self; 10] {
+        if source.is_some() {
+            return Self::PICKS;
+        }
+        [Self::LargeV3Turbo, Self::LargeV3, Self::QwenLarge, Self::LargeV3Q5,
+         Self::Qwen, Self::Turbo, Self::Medium, Self::Small, Self::Base, Self::Tiny]
+    }
 
     pub fn needs_source(self) -> bool {
         self.archive().is_some() && !self.english_only()
@@ -222,6 +231,7 @@ impl Voice {
         (Self::Siwis, SIWIS.label, SIWIS.details),
         (Self::Davefx, DAVEFX.label, DAVEFX.details),
         (Self::Irina, IRINA.label, IRINA.details),
+        (Self::Paola, PAOLA.label, PAOLA.details),
         (
             Self::Windows,
             "Windows",
@@ -337,13 +347,13 @@ impl Voice {
     pub const PICKS: [Self; 10] = [
         Self::Supertonic,
         Self::Pokka,
-        Self::PokkaMini,
         Self::Windows,
         Self::Lessac,
         Self::Thorsten,
         Self::Siwis,
         Self::Davefx,
         Self::Irina,
+        Self::Paola,
         Self::Fahrettin,
     ];
 
@@ -381,7 +391,7 @@ impl Voice {
             | Self::Thorsten
             | Self::Siwis
             | Self::Davefx
-            | Self::Irina => None,
+            | Self::Paola | Self::Irina => None,
             Self::Supertonic => Some(if male { 5 } else { 0 }),
             Self::F1 => Some(0),
             Self::F2 => Some(1),
@@ -456,7 +466,7 @@ impl Choices {
                 || source.is_some_and(|s| language_code(s) != p.source))
         {
             return Err(format!(
-                "Set source to Auto or {} and target to {} for this OPUS model.",
+                "This OPUS model requires Auto or {} as input and {} as output.",
                 p.source, p.target
             ));
         }
@@ -1245,8 +1255,15 @@ mod tests {
             }
         }
         check(Asr::PICKS, Asr::MENU);
+        check(Asr::picks_for(None), Asr::MENU);
+        for asr in Asr::picks_for(None) {
+            Choices { asr, ..Default::default() }.validate_speech(None).unwrap();
+            assert!(!asr.english_only());
+        }
         check(Mt::PICKS, Mt::MENU);
         check(Voice::PICKS, Voice::MENU);
+        assert!(!Voice::PICKS.contains(&Voice::PokkaMini));
+        assert!(Voice::Paola.archive().unwrap().supports("it-IT"));
         let defaults = Choices::default();
         assert!(Asr::PICKS.contains(&defaults.asr));
         assert!(Mt::PICKS.contains(&defaults.mt));
@@ -1287,7 +1304,7 @@ mod tests {
             assert!(hashes.insert(p.download.sha256));
             assert!(p.download.url.ends_with(p.download.name));
         }
-        assert_eq!(hashes.len(), 19);
+        assert_eq!(hashes.len(), 20);
         for (locale, _, _) in crate::languages::TARGET_LANGUAGES {
             let voices = Voice::picks_for(locale);
             check(voices, Voice::MENU);
@@ -1303,7 +1320,7 @@ mod tests {
         assert!(Mt::Plamo.validate_languages(None, "tr-TR").is_err());
         assert!(Mt::Vox.validate_languages(Some("ja"), "tr-TR").is_ok());
         assert_eq!(Voice::PICKS.len(), 10);
-        assert_eq!(Voice::PICKS.iter().filter(|v| v.pokka()).count(), 2);
+        assert_eq!(Voice::PICKS.iter().filter(|v| v.pokka()).count(), 1);
         for files in [POKKA, POKKA_MINI] {
             assert!(files.iter().any(|m| m.name == "voices/ATTRIBUTION.md"));
             assert!(files.iter().all(|m| m.bytes > 0 && m.sha256.len() == 64

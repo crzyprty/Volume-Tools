@@ -68,9 +68,9 @@ impl Utterances {
     }
     // Music can keep RMS above the silence threshold between sentences.
     fn speech_ended(&mut self) -> bool {
-        const WINDOW: usize = 30 * 512;
+        const WINDOW: usize = 25 * 512;
         let len = self.audio.len();
-        if len < WINDOW || len % (8 * FRAME) != 0 {
+        if len < WINDOW || (len - WINDOW) % (6 * FRAME) != 0 {
             return false;
         }
         let Some(vad) = self.vad.as_mut() else {
@@ -83,12 +83,18 @@ impl Utterances {
         if vad.detect_speech(&samples).is_err() {
             return false;
         }
-        let p = vad.probabilities();
+        Self::end_after_dialogue(vad.probabilities())
+    }
+
+    fn end_after_dialogue(p: &[f32]) -> bool {
+        // Require sustained speech before a low-probability tail. Game effects
+        // can keep the RMS gate open throughout a gap in dialogue.
         if p.len() < 12 {
             return false;
         }
-        let (before, tail) = p.split_at(p.len() - 9);
-        before.iter().filter(|&&v| v > 0.48).count() >= 4 && tail.iter().all(|&v| v < 0.18)
+        let (before, tail) = p.split_at(p.len() - 7);
+        before.windows(4).any(|w| w.iter().all(|&v| v > 0.36))
+            && tail.iter().all(|&v| v < 0.18)
     }
 
     pub fn push(&mut self, mut data: &[f32], mut emit: impl FnMut(Vec<f32>)) {
@@ -102,7 +108,7 @@ impl Utterances {
             let rms = energy(&self.frame).sqrt();
             self.level = rms.max(self.level * 0.94);
             self.audio.append(&mut self.frame);
-            if rms > (self.level * 0.045).clamp(0.000045, 0.0015) {
+            if rms > (self.level * 0.032).clamp(0.000045, 0.0008) {
                 self.voiced += 1;
                 self.quiet = 0;
             } else if self.voiced == 0 {
@@ -115,7 +121,9 @@ impl Utterances {
             }
             // Give short internal pauses time to resolve. After 2.5 seconds
             // prefer the next clause boundary. No overlapping audio is replayed.
-            let pause = if self.audio.len() < 5 * RATE / 2 {
+            let pause = if self.voiced <= 30 {
+                12
+            } else if self.audio.len() < 5 * RATE / 2 {
                 18
             } else {
                 12
@@ -124,7 +132,7 @@ impl Utterances {
                 if let Some(chunk) = self.finish() {
                     emit(chunk);
                 }
-            } else if self.audio.len() >= RATE * 22 / 5 {
+            } else if self.audio.len() >= RATE * 4 {
                 let start = self.audio.len() - RATE;
                 let cut = start
                     + self.audio[start..]
@@ -183,6 +191,28 @@ mod tests {
             assert_eq!(actual, expected);
         }
     }
+    #[test]
+    fn short_callout_after_effect_is_emitted_within_240ms() {
+        let mut v = Utterances::default();
+        let mut out = Vec::new();
+        for (level, frames) in [(0.9, 2), (0.001, 14), (0., 12)] {
+            v.push(&vec![level; frames * FRAME], |p| out.push(p));
+        }
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].iter().filter(|&&x| x == 0.001).count(), 14 * FRAME);
+    }
+
+    #[test]
+    fn dialogue_boundary_ignores_isolated_effects_and_active_speech() {
+        let mut p = [0.06; 25];
+        p[6] = 0.99;
+        assert!(!Utterances::end_after_dialogue(&p));
+        p[10..18].fill(0.4);
+        assert!(Utterances::end_after_dialogue(&p));
+        p[23] = 0.7;
+        assert!(!Utterances::end_after_dialogue(&p));
+    }
+
     #[test]
     fn quiet_speech_after_a_peak_stays_in_the_same_phrase() {
         let mut v = Utterances::default();

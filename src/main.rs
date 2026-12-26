@@ -440,7 +440,7 @@ fn render_speech_models(
     ui: &mut egui::Ui,
     choices: &mut dubbing::models::Choices,
     smart: &mut dubbing::models::SmartMatch,
-    source_tag: &mut String,
+    source_tag: &str,
     target: &str,
     provider: impl FnOnce(&mut egui::Ui),
 ) {
@@ -513,12 +513,16 @@ fn render_speech_models(
             .on_hover_text(tooltip);
     }
     ui.spacing_mut().item_spacing = Vec2::new(12., 2.);
-    let source = TARGET_LANGUAGES.iter().find(|row| row.0 == *source_tag).map(|row| row.0);
+    let source = TARGET_LANGUAGES.iter().find(|row| row.0 == source_tag).map(|row| row.0);
+    if source.is_none() && choices.asr.needs_source() {
+        choices.asr = Asr::Small;
+        smart.apply(choices, source, target);
+    }
     let before = *choices;
     ui.columns(2, |cols| {
         cols[0].label(RichText::new("Provider").size(11.5).color(MUTED));
         provider(&mut cols[0]);
-        pick(&mut cols[1], "Speech", &mut choices.asr, Asr::MENU, Asr::PICKS,
+        pick(&mut cols[1], "Speech", &mut choices.asr, Asr::MENU, Asr::picks_for(source),
             |_| None);
     });
     if choices.asr != before.asr {
@@ -550,21 +554,6 @@ fn render_speech_models(
                 _ => "Voice fixed",
             };
             ui.label(RichText::new(fixed).color(MUTED).size(11.));
-        }
-        if choices.asr.needs_source() {
-            let selected = TARGET_LANGUAGES.iter().find(|row| row.0 == *source_tag)
-                .map_or("Set source", |row| row.1);
-            egui::ComboBox::from_id_salt("speech_source").width(105.).truncate()
-                .selected_text(selected).show_ui(ui, |ui| {
-                    for (tag, label, _) in TARGET_LANGUAGES {
-                        if choices.validate_speech(Some(tag)).is_ok()
-                            && ui.selectable_label(tag == *source_tag, label).clicked() {
-                            *source_tag = tag.to_owned();
-                            save_source_language(tag);
-                            smart.apply(choices, Some(tag), target);
-                        }
-                    }
-                });
         }
         if let Some(url) = choices.mt.access_page() {
             ui.hyperlink_to("Model access", url).on_hover_text("Accept the model terms, then set HF_TOKEN before starting Volume Tools.");

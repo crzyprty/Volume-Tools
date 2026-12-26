@@ -145,7 +145,7 @@ fn capture(active: &AtomicBool, done: &AtomicBool, sender: SyncSender<Job<Vec<f3
                 }
             };
             if buffer.is_empty() {
-                if last.is_some_and(|time: Instant| time.elapsed() >= Duration::from_millis(360)) {
+                if last.is_some_and(|time: Instant| time.elapsed() >= Duration::from_millis(240)) {
                     if let Some(data) = chunks.finish() {
                         offer(data);
                     }

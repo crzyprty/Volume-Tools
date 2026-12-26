@@ -116,6 +116,7 @@ pub(crate) fn phonemes(
         Voice::Thorsten => "de",
         Voice::Siwis => "fr", // The France voice is stored as "fr" in Siwis's eSpeak data.
         Voice::Davefx => "es",
+        Voice::Paola => "it",
         Voice::Irina => "ru",
         _ => return Err("Not a Piper voice".into()),
     };
@@ -219,6 +220,7 @@ mod tests {
             (Voice::Thorsten, "Schöne Grüße."),
             (Voice::Siwis, "Bonne journée."),
             (Voice::Davefx, "Buenos días."),
+            (Voice::Paola, "Buongiorno."),
             (Voice::Irina, "Доброе утро."),
         ] {
             super::super::sync_voice(voice).unwrap();

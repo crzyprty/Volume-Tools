@@ -230,10 +230,10 @@ fn legacy_hubble_id(live: bool) -> u32 {
 pub fn wallpaper_menu(live: bool) -> impl Iterator<Item = WallpaperProviderChoice> {
     // Keep the menu independent of legacy sources and catalog file order.
     let ids = if live {
-        [115, 110, 100, WIKIMEDIA_PROVIDER, 113, 104, 109, 105, 101, 106]
+        [115, 110, 100, WIKIMEDIA_PROVIDER, 113, 104, 109, 105, 101, 122]
     } else {
-        [0, WIKIMEDIA_PROVIDER, 122, 101, 100, 104, 123,
-         NASA_EARTH_SOURCE as u32, ARCHIVE_SOURCE as u32, 121]
+        [0, WIKIMEDIA_PROVIDER, 107, 101, 100, 104, 123,
+         117, 110, 121]
     };
     ids.into_iter().filter_map(move |id| {
         wallpaper_provider_choices(live)
@@ -6958,7 +6958,37 @@ fn wikimedia_search_page(url: &str) -> Result<serde_json::Value, String> {
         }
         if attempt == 0 {
             std::thread::sleep(Duration::from_secs(3));
-            request = format!("{url}&maxlag=5");
+            // Ask for fewer file records when Commons reports search overload.
+            request = format!("{}&maxlag=5", url.replace("gsrlimit=25&", "gsrlimit=12&"));
+        }
+    }
+    // Category listings use Commons directly when its search index is overloaded.
+    // Only map known subjects so another category never leaks into a rotation.
+    if let Some(encoded) = url.split("&gsrsearch=").nth(1).and_then(|s| s.split('&').next())
+        && let Ok(query) = urlencoding::decode(encoded)
+        && let Some((kind, subject)) = query.split_once(' ')
+    {
+        let topic = match subject.trim_start_matches("intitle:") {
+            "waterfall" => "waterfalls",
+            "sunset" => "sunsets",
+            "forest" => "forests",
+            "mountain" => "mountains",
+            "beach" => "beaches",
+            "lake" => "lakes",
+            "river" => "rivers",
+            "clouds" => "clouds",
+            "snow" => "snow",
+            _ => "",
+        };
+        if !topic.is_empty() {
+            let group = if kind == "filetype:video" { "Videos_of" } else { "Featured_pictures_of" };
+            let endpoint = format!("https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=Category:{group}_{topic}&gcmtype=file&gcmlimit=50&prop=imageinfo&iiprop=url%7Csize%7Cmime&format=json");
+            let response = call_wikimedia_with_retry(&endpoint, 10)?;
+            let data: serde_json::Value = serde_json::from_reader(response.into_reader())
+                .map_err(|e| format!("Invalid Commons category response: {e}"))?;
+            if data.pointer("/query/pages").is_some() {
+                return Ok(data);
+            }
         }
     }
     Err("Wikimedia search is busy. Please try again later.".to_owned())
@@ -9265,9 +9295,8 @@ mod tests {
     fn static_menu_only_lists_the_ten_curated_online_sources() {
         let names: Vec<_> = wallpaper_menu(false).map(|choice| choice.label(false)).collect();
         assert_eq!(names, [
-            "Wallhaven", "Wikimedia", "Backiee", "Unsplash", "Pexels", "WallpapersWide",
-            "National Park Service", "NASA · Earth from Space",
-            "Internet Archive · Public Domain", "NOAA Ocean Exploration",
+            "Wallhaven", "Wikimedia", "Simple Desktops", "Unsplash", "Pexels", "WallpapersWide",
+            "National Park Service", "ESO", "WallpaperHub", "NOAA Ocean Exploration",
         ]);
         assert_eq!(initial_provider(false, 119), 0);
         assert_eq!(initial_provider(false, 116), 0);
@@ -9277,6 +9306,11 @@ mod tests {
 
     #[test]
     fn wallpaper_menus_offer_ten_providers_including_wikimedia() {
+        let live_names: HashSet<_> = wallpaper_menu(true).map(|c| c.label(true)).collect();
+        let still_names: HashSet<_> = wallpaper_menu(false).map(|c| c.label(false)).collect();
+        assert_eq!(live_names.len(), 10);
+        assert_eq!(still_names.len(), 10);
+        assert_eq!(live_names.intersection(&still_names).copied().collect::<Vec<_>>(), ["Wikimedia"]);
         for live in [true, false] {
             let mut ids = HashSet::new();
             for choice in wallpaper_menu(live) {

@@ -87,7 +87,7 @@ impl SmartMatch {
             let order = match level {
                 3 => [Voice::Pokka, Voice::Supertonic, Voice::Windows],
                 2 => [Voice::Supertonic, Voice::Pokka, Voice::Windows],
-                1 => [Voice::PokkaMini, Voice::Supertonic, Voice::Windows],
+                1 => [Voice::Supertonic, Voice::Windows, Voice::Pokka],
                 _ => [Voice::Windows; 3],
             };
             c.voice = order

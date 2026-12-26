@@ -1,7 +1,7 @@
 // Pinned sherpa-onnx release assets. The package ID is independent of menu order.
 const OMNI_LARGE: Archive = Archive {
     label: "Omnilingual CTC 1B v2",
-    details: "1,600+ langs · Set source · 787 MB",
+    details: "1,600+ langs · 787 MB",
     languages: "*",
     files: &[
         (
@@ -26,7 +26,7 @@ const OMNI_LARGE: Archive = Archive {
 };
 const PARAKEET_V3: Archive = Archive {
     label: "Parakeet TDT 0.6B v3",
-    details: "25 languages · Set source · 488 MB",
+    details: "25 languages · 488 MB",
     languages: "bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk",
     files: &[
         (
@@ -66,7 +66,7 @@ const PARAKEET_V3: Archive = Archive {
 };
 const COHERE: Archive = Archive {
     label: "Cohere Transcribe",
-    details: "14 languages · Set source · 1.70 GB",
+    details: "14 languages · 1.70 GB",
     languages: "ar de el en es fr it ja ko nl pl pt vi zh",
     files: &[
         (
@@ -101,7 +101,7 @@ const COHERE: Archive = Archive {
 };
 const OMNI: Archive = Archive {
     label: "Omnilingual CTC 300M v2",
-    details: "Multilingual · Set source · 292 MB",
+    details: "Multilingual · 292 MB",
     languages: "*",
     files: &[
         (
@@ -126,7 +126,7 @@ const OMNI: Archive = Archive {
 };
 const SENSE: Archive = Archive {
     label: "SenseVoice",
-    details: "ZH EN JA KO · Set source · 166 MB",
+    details: "ZH EN JA KO · 166 MB",
     languages: "zh en ja ko",
     files: &[
         (
@@ -206,7 +206,7 @@ const PARAKEET: Archive = Archive {
 };
 const FASTCONFORMER: Archive = Archive {
     label: "FastConformer",
-    details: "EN DE ES FR · Set source · 103 MB",
+    details: "EN DE ES FR · 103 MB",
     languages: "en de es fr",
     files: &[
         (
@@ -256,7 +256,7 @@ const ZIPFORMER: Archive = Archive {
 };
 const DOLPHIN: Archive = Archive {
     label: "Dolphin Base",
-    details: "ZH RU JA KO TH VI MS ID · Set source · 81 MB",
+    details: "ZH RU JA KO TH VI MS ID · 81 MB",
     languages: "zh ru ja ko th vi ms id",
     files: &[
         (
@@ -479,6 +479,23 @@ const DAVEFX: Archive = Archive {
         url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-es_ES-davefx-medium-int8.tar.bz2",
     },
 };
+const PAOLA: Archive = Archive {
+    label: "Paola · IT",
+    details: "Piper · IT · 21 MB",
+    languages: "it",
+    files: &[
+        ("it_IT-paola-medium.onnx", 18584292, "5b600d7ad2db980f77a520c3498bcdfc208c0cb6471558d1639a6eb4e1a01be6"),
+        ("tokens.txt", 921, "95064d2a5d6b029c6710f9c83062a4401cbcee9678e419f381ca3b18a690983d"),
+    ],
+    folder: "vits-piper-it_IT-paola-medium-int8",
+    file: "it_IT-paola-medium.onnx",
+    download: Model {
+        name: "vits-piper-it_IT-paola-medium-int8.tar.bz2",
+        bytes: 21143212,
+        sha256: "2b975ed305391c056944a4dde67ee754dd824099503a860295bb4c1d724662d8",
+        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-it_IT-paola-medium-int8.tar.bz2",
+    },
+};
 const IRINA: Archive = Archive {
     label: "Irina · RU",
     details: "Piper · RU · 21 MB",
@@ -532,6 +549,7 @@ impl Voice {
             Self::Thorsten => Some(&THORSTEN),
             Self::Siwis => Some(&SIWIS),
             Self::Davefx => Some(&DAVEFX),
+            Self::Paola => Some(&PAOLA),
             Self::Irina => Some(&IRINA),
             _ => None,
         }
