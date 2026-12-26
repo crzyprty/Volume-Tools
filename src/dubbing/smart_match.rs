@@ -52,7 +52,7 @@ impl SmartMatch {
     fn suggest(
         self,
         c: &mut Choices,
-        source: Option<&str>,
+        _source: Option<&str>,
         target: &str,
         ram: u64,
         threads: usize,
@@ -80,12 +80,6 @@ impl SmartMatch {
             c.mt = match level {
                 3 => Mt::Hy7,
                 2 => Mt::Hy,
-                _ if source.is_some()
-                    && Mt::Opus.route(source, target).pair().is_some()
-                    && capacity == 0 =>
-                {
-                    Mt::Opus
-                }
                 _ => Mt::M2M,
             };
         }
@@ -114,72 +108,6 @@ impl Asr {
     }
 }
 
-// Size checks are estimates. The download worker still verifies every checksum.
-fn size_matches(path: &Path, size: u64) -> bool {
-    path.metadata().is_ok_and(|m| m.len() == size)
-}
-
-impl Archive {
-    fn missing_bytes(&self, root: &Path) -> u64 {
-        let dir = root.join(self.folder);
-        if self
-            .files
-            .iter()
-            .all(|&(name, size, _)| size_matches(&dir.join(name), size))
-            || size_matches(&root.join(self.download.name), self.download.bytes)
-        {
-            0
-        } else {
-            self.download.bytes
-        }
-    }
-}
-
-impl Choices {
-    pub fn download_bytes(self, source: Option<&str>, target: &str) -> Option<u64> {
-        let root = cache_dir().ok()?;
-        let offline = root.join("offline");
-        let missing = |dir: &str, models: &[Model]| -> u64 {
-            let dir = root.join(dir);
-            models
-                .iter()
-                .filter(|m| !size_matches(&dir.join(m.name), m.bytes))
-                .map(|m| m.bytes)
-                .sum()
-        };
-        let mut bytes = if let Some(pack) = self.asr.archive() {
-            pack.missing_bytes(&offline)
-        } else {
-            let m = self.asr.whisper()?;
-            if folders(&root)
-                .iter()
-                .any(|d| size_matches(&d.join(m.name), m.bytes))
-            {
-                0
-            } else {
-                m.bytes
-            }
-        };
-        if let Some((dir, files)) = self.asr.qwen_pack() {
-            bytes += missing(dir, files);
-        }
-        let (dir, files) = self.mt.route(source, target).pack();
-        bytes += missing(dir, files);
-        bytes += if let Some((dir, files)) = self.voice.pokka_pack() {
-            missing(dir, files)
-        } else if let Some(pack) = self.voice.archive() {
-            pack.missing_bytes(&offline) + phonemizer::missing_bytes(&offline)
-        } else if self.voice.v2() {
-            missing("supertonic-2", SUPER2)
-        } else if self.voice != Voice::Windows {
-            missing(VOICE_DIR, &SUPER)
-        } else {
-            0
-        };
-        Some(bytes)
-    }
-}
-
 #[cfg(test)]
 mod smart_tests {
     use super::*;
@@ -202,7 +130,7 @@ mod smart_tests {
         smart.keep_mt = false;
         c.asr = Asr::LargeV3;
         smart.suggest(&mut c, Some("en"), "fr-FR", 4 * GIB, 2, false);
-        assert_eq!((c.mt, c.voice), (Mt::Opus, Voice::Windows));
+        assert_eq!((c.mt, c.voice), (Mt::M2M, Voice::Windows));
         smart.suggest(&mut c, None, "fr-FR", 32 * GIB, 12, false);
         assert_eq!((c.mt, c.voice), (Mt::Hy7, Voice::Windows));
         smart.enabled = false;

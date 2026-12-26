@@ -649,7 +649,8 @@ fn exercise_quick_translations() {
     let mut settings = TranslationSettings { provider: TranslationProvider::Local, ..Default::default() };
     for id in models::Mt::PICKS {
         settings.local.mt = id;
-        let expected = match id.pair().map(|p| p.target).unwrap_or("tr") {
+        let dst = if id == models::Mt::Plamo { "de" } else { "tr" };
+        let expected = match dst {
             "zh" => "站",
             "ar" => "محط",
             "de" => "bahnhof",
@@ -663,7 +664,7 @@ fn exercise_quick_translations() {
             "ru" => "вокзал",
             _ => unreachable!(),
         };
-        let dst = id.pair().map_or("tr", |p| p.target);
+
         let target = crate::languages::TARGET_LANGUAGES
             .iter()
             .find(|(tag, _, _)| models::language_code(tag) == dst)

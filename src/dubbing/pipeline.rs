@@ -668,7 +668,7 @@ mod tests {
         let mut failures = Vec::new();
         for id in models::Asr::PICKS {
             let mut engine = Recognizer::open_choice(Arc::new(AtomicBool::new(true)), id).unwrap();
-            let result = engine.read(&pcm, None).unwrap();
+            let result = engine.read(&pcm, id.needs_source().then_some("en")).unwrap();
             if result.is_some_and(|(s, lang, _)| lang == "en" && s.to_lowercase().contains("station")) {
                 eprintln!("Recognized {id:?}");
             } else { failures.push(id); }

@@ -97,6 +97,7 @@ const VOICE_DIR: &str = "supertonic-3";
 include!("archive.rs");
 include!("offline_catalog.rs");
 include!("whisper_catalog.rs");
+include!("translation_assets.rs");
 include!("local_catalog.rs");
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Voice {
@@ -135,35 +136,65 @@ pub enum Voice {
     Irina,
 }
 impl Asr {
-    // Quality-first multilingual models, followed by lighter local choices.
-    // Both Qwen and its multilingual Whisper fallback return language IDs.
+    // Automatic and source-guided recognizers both run locally.
     pub const PICKS: [Self; 10] = [
-        Self::QwenLarge,
-        Self::LargeV3,
+        Self::OmniLarge,
         Self::LargeV3Turbo,
-        Self::LargeV2,
+        Self::QwenLarge,
+        Self::Omni,
+        Self::LargeV3,
         Self::Qwen,
-        Self::Medium,
-        Self::Turbo,
+        Self::ParakeetV3,
+        Self::Cohere,
         Self::Small,
-        Self::Base,
         Self::Tiny,
     ];
+
+    pub fn needs_source(self) -> bool {
+        self.archive().is_some() && !self.english_only()
+    }
 }
 include!("smart_match.rs");
 impl Mt {
     pub const PICKS: [Self; 10] = [
-        Self::Hy7,
         Self::Hy,
-        Self::M2Fp32,
-        Self::M2Fp16,
-        Self::M2Int8,
-        Self::M2Uint8,
+        Self::Index2,
+        Self::Hy7,
+        Self::Gemma,
+        Self::Plamo,
+        Self::Madlad,
         Self::M2M,
-        Self::M2Q4,
-        Self::M2Bnb4,
-        Self::Opus,
+        Self::Vox,
+        Self::Nllb,
+        Self::Index9,
     ];
+
+    pub fn access_page(self) -> Option<&'static str> {
+        match self {
+            Self::Gemma => Some("https://huggingface.co/google/translategemma-4b-it"),
+            Self::Vox => Some("https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B"),
+            _ => None,
+        }
+    }
+
+    pub(super) fn python(self) -> bool {
+        matches!(self, Self::Index2 | Self::Index9 | Self::Gemma | Self::Plamo | Self::Madlad | Self::Vox)
+    }
+
+    pub(crate) fn validate_languages(self, src: Option<&str>, dst: &str) -> Result<(), String> {
+        let allowed = match self {
+            Self::Plamo => "ja en zh ko ar az de es fr hi id it kk ms nl pl ru th tl uz vi",
+            Self::Vox => "en zh hi es ar fr pt id ru de ja vi tr tl ko th it pl uk ms nl cs",
+            _ => return Ok(()),
+        };
+        for tag in src.into_iter().chain([dst]) {
+            if matches!(tag, "yue-HK" | "zh-HK") ||
+                !allowed.split_whitespace().any(|code| code == language_code(tag)) {
+                return Err(format!("This translator does not support {tag}. Choose another model."));
+            }
+        }
+        Ok(())
+    }
 
     pub(super) fn route(self, source: Option<&str>, target: &str) -> Self {
         if self != Self::Opus { return self; }
@@ -307,25 +338,17 @@ impl Voice {
         Self::Supertonic,
         Self::Pokka,
         Self::PokkaMini,
-        Self::F2,
-        Self::M2,
-        Self::F3,
-        Self::M3,
-        Self::F4,
-        Self::M4,
         Self::Windows,
+        Self::Lessac,
+        Self::Thorsten,
+        Self::Siwis,
+        Self::Davefx,
+        Self::Irina,
+        Self::Fahrettin,
     ];
 
     pub fn picks_for(target: &str) -> [Self; 10] {
         let mut picks = Self::PICKS;
-        // Use additional distinct studio voices when Pokka lacks this language.
-        if super::voice_model::supports(target, 0) {
-            for (index, alternative) in [(1, Self::M5), (2, Self::F5)] {
-                if super::pokka::validate(picks[index], target).is_err() {
-                    picks[index] = alternative;
-                }
-            }
-        }
         picks.sort_by_key(|&voice| Choices { voice, ..Default::default() }
             .validate_voice(target).is_err());
         picks
@@ -437,6 +460,7 @@ impl Choices {
                 p.source, p.target
             ));
         }
+        self.mt.validate_languages(source, target)?;
         self.validate_speech(source)?;
         self.validate_voice(target)
     }
@@ -810,6 +834,11 @@ fn folders(cache: &Path) -> Vec<PathBuf> {
     dirs
 }
 fn label(model: &Model) -> &'static str {
+    for mt in Mt::PICKS {
+        if (mt.python() || mt == Mt::Nllb) && mt.pack().1.iter().any(|f| f.url == model.url) {
+            return Mt::MENU.iter().find(|row| row.0 == mt).unwrap().1;
+        }
+    }
     if model.name.ends_with(".tar.bz2") {
         return model.name.trim_end_matches(".tar.bz2");
     }
@@ -937,6 +966,13 @@ pub fn sync_all() -> Result<(PathBuf, PathBuf), String> {
 
     // Online translators still use hardware-selected local speech recognition.
     let local = selected();
+    if let Some(c) = local
+        && c.mt.access_page().is_some()
+        && std::env::var("HF_TOKEN").unwrap_or_default().trim().is_empty()
+        && translation_dir(c.mt).is_err()
+    {
+        return Err("Approve model access and set HF_TOKEN before starting Volume Tools.".into());
+    }
     let asr = local.map_or(Asr::Auto, |c| c.asr);
     let checkpoint = || {
         if !enabled() || RECHECK.load(Ordering::Acquire) {
@@ -958,6 +994,10 @@ pub fn sync_all() -> Result<(PathBuf, PathBuf), String> {
     }
     if let Some(choices) = local {
         checkpoint()?;
+        if choices.mt.python() {
+            report("Checking local translation runtime…");
+            super::translation_worker::ensure_runtime(&cache)?;
+        }
         let (name, files) = choices.mt.pack();
         sync_pack(name, files)?;
         checkpoint()?;
@@ -1042,7 +1082,18 @@ impl Model {
             return Ok(true);
         }
 
-        let matches = file_sha256(&mut file)? == self.sha256;
+        let matches = if let Some(oid) = self.sha256.strip_prefix("git:") {
+            // Gated metadata has a Git blob ID. All weight files have SHA-256.
+            let mut digest = Context::new(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY);
+            digest.update(format!("blob {}\0", self.bytes).as_bytes());
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            digest.update(&bytes);
+            let actual: String = digest.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect();
+            actual == oid
+        } else {
+            file_sha256(&mut file)? == self.sha256
+        };
         if matches
             && modified.is_some()
             && let Ok(mut guard) = cache.lock()
@@ -1094,6 +1145,14 @@ impl Model {
             .get(self.url)
             .set("User-Agent", "VolumeTools/1.3")
             .set("Accept-Encoding", "identity");
+        if self.url.starts_with("https://huggingface.co/google/translategemma-4b-it/") ||
+            self.url.starts_with("https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B/") {
+            let token = std::env::var("HF_TOKEN").unwrap_or_default();
+            if token.trim().is_empty() {
+                return Err("Approve model access on Hugging Face and set HF_TOKEN before starting Volume Tools".into());
+            }
+            req = req.set("Authorization", &format!("Bearer {}", token.trim()));
+        }
         if start > 0 {
             req = req.set("Range", &format!("bytes={start}-"));
         }
@@ -1197,17 +1256,19 @@ mod tests {
         assert!(Voice::PICKS.contains(&Voice::Supertonic));
         assert!(Voice::PICKS.contains(&Voice::Windows));
         assert_eq!(Asr::PICKS.len(), 10);
-        for id in [Asr::LargeV3, Asr::LargeV3Turbo, Asr::LargeV2, Asr::Turbo] {
+        for id in [Asr::LargeV3, Asr::LargeV3Turbo, Asr::OmniLarge, Asr::Omni] {
             assert!(Asr::PICKS.contains(&id));
             assert_eq!(serde_json::from_str::<Asr>(&serde_json::to_string(&id).unwrap()).unwrap(), id);
         }
-        assert_eq!(Asr::PICKS[0], Asr::QwenLarge);
+        assert_eq!(Asr::PICKS[0], Asr::OmniLarge);
         assert!(Asr::PICKS.contains(&Asr::Small));
         for id in Asr::PICKS {
-            assert!(!id.english_only() && id.archive().is_none() && id.whisper().is_some());
+            assert!(!id.english_only());
+            let src = id.needs_source().then_some("en");
+            assert_eq!(Choices { asr: id, ..Default::default() }.validate_speech(None).is_err(), src.is_some());
             for mt in Mt::PICKS {
                 let choices = Choices { asr: id, mt, ..Default::default() };
-                choices.validate(None, "tr-TR").unwrap();
+                choices.validate(src, "de-DE").unwrap();
                 assert!(mt.route(None, "tr-TR").pair().is_none());
             }
         }
@@ -1231,13 +1292,16 @@ mod tests {
             let voices = Voice::picks_for(locale);
             check(voices, Voice::MENU);
             assert_eq!(voices.len(), 10);
-            assert!(voices.iter().all(|voice| voice.archive().is_none()));
-            if super::super::voice_model::supports(locale, 0) {
-                for voice in voices {
-                    Choices { voice, ..Default::default() }.validate_voice(locale).unwrap();
-                }
+            assert_eq!(voices.iter().filter(|v| v.style(false).is_some()).count(), 1);
+            let mut disabled = false;
+            for voice in voices {
+                let supported = Choices {voice, ..Default::default()}.validate_voice(locale).is_ok();
+                assert!(!disabled || !supported);
+                disabled |= !supported;
             }
         }
+        assert!(Mt::Plamo.validate_languages(None, "tr-TR").is_err());
+        assert!(Mt::Vox.validate_languages(Some("ja"), "tr-TR").is_ok());
         assert_eq!(Voice::PICKS.len(), 10);
         assert_eq!(Voice::PICKS.iter().filter(|v| v.pokka()).count(), 2);
         for files in [POKKA, POKKA_MINI] {
@@ -1248,8 +1312,13 @@ mod tests {
     }
 
     #[test]
-    fn one_opus_choice_resolves_each_available_pair() {
-        assert_eq!(Mt::PICKS.iter().filter(|m| **m == Mt::Opus || m.pair().is_some()).count(), 1);
+    fn single_m2m_entry_and_legacy_opus_routes() {
+        assert_eq!(Mt::PICKS.iter().filter(|m| m.pack().0.starts_with("m2m100")).count(), 1);
+        for legacy in [Mt::M2Fp32,Mt::M2Fp16,Mt::M2Q4,Mt::M2Bnb4,Mt::M2Int8,Mt::M2Uint8] {
+            assert!(!Mt::PICKS.contains(&legacy));
+            assert_eq!(serde_json::from_str::<Mt>(&serde_json::to_string(&legacy).unwrap()).unwrap(), legacy);
+        }
+        assert_eq!(Mt::PICKS.iter().filter(|m| **m == Mt::Opus || m.pair().is_some()).count(), 0);
         for &(mt, _, _) in Mt::MENU {
             if let Some(p) = mt.pair() {
                 assert_eq!(Mt::Opus.route(Some(p.source), p.target), mt);
@@ -1283,6 +1352,7 @@ mod tests {
             } else { eprintln!("Prepared {choice:?}"); }
         }
         for model in Mt::PICKS {
+            if model.python() { super::super::translation_worker::ensure_runtime(&cache_dir().unwrap()).unwrap(); }
             let (dir, files) = model.pack();
             if let Err(e) = sync_pack(dir, files) {
                 failures.push(format!("{model:?} {e}"));

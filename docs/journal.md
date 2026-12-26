@@ -2,6 +2,23 @@
 
 Her iş için bu dosyanın başına tarih, amaç, değişen dosyalar, denenen komutlar, test sonuçları ve sıradaki işi ekleyin. [Komut tablosu](console.md) kısa sonuçları, [GitHub Actions](https://github.com/crzyprty/Volume-Tools/actions) sunucudaki derleme çıktısını saklar. Parolaları, ham konuşmaları, imzalama dosyalarını ve kişisel yolları eklemeyin.
 
+## 26 Aralık 2026 · 1.3.21 yerel dublaj listeleri
+
+**Başlangıç** — git status, fetch origin ve log ile 4ae229e doğrulandı. Önceki Actions bekliyordu. Önceden var olan Mixkit değişiklikleri ve günlük satırları commit dışında korundu. Yerel kurulum bu Mixkit kodunu içerir.
+
+**Kapsam** — src/main.rs, src/dubbing.rs ve src/dubbing içindeki katalog, model, pipeline, Smart Match ve test dosyalarında Speech, Translate ve Voice listeleri onar seçeneğe indirildi. M2M100 ve Supertonic 3 listede birer tane. Önceki ayarlar korunuyor. Dil isteyen tanıyıcılarda kaynak seçimi açılıyor. Rematch ve tahmini toplam indirme yazısı kaldırıldı. Tek Smart Match kutusu kapatılıp açıldığında elle yapılan seçimler sıfırlanıyor. README, assets/faq.html, assets/privacy.html ve qa/web/help.spec.js güncellendi. Ana paket, ASR, kilit dosyaları, build.rs ve Inno Setup sürümü artırıldı.
+
+**Çeviri** — translation_assets.rs, translation_worker.rs ve translation_worker.py ile altı model için ayrı Python 3.12 ortamı, sabit paketler ve doğrulanan dosyalar eklendi. NLLB-200 ONNX kullanıyor. Hugging Face dosya bilgileri kontrol edildi. TranslateGemma ile VoxNexus erişim onayı ve HF_TOKEN gerektiriyor. Erişimli iki model, MADLAD ve Index 9B gerçek ağırlıklarla denenmedi.
+
+**Kontroller** — prepare, scripts/prepare-ort.ps1 ve npm ci --ignore-scripts tamamlandı. İlk E0500 ödünç alma hatası giderildi. PLaMo testinde tekrarlanan çıktı için üretim önbelleği kapatıldı. cargo test selected_translation_smoke ile PLaMo, Index 2B ve NLLB ayrı ayrı geçti. İlk rust ve setup çalıştırmasında hizmet derlemesi E0583 verdi. Modül yolu açıkça tanımlandı. Tekrarda 505 Rust testi geçti, 71 atlandı. window_fit 3/3 ve web 6/6 geçti. git diff --cached --check temiz. Geçici model klasörünün temizliği engellendi, target altında kaldı.
+
+**Paket** — .agents/qa.ps1 setup ile scripts/build-setup.cmd, DSP ve RAW kontrolleri başarılı. İki kurulum da 1.3.21.0. SHA-256 değerleri aşağıda.
+
+- VolumeTools-Setup.exe (NotSigned) B97AF5E05D4BDAD01C3372693C62BF6C8613B60B86B58C4054F657C4C825D7C7
+- VolumeTools-Setup-Test.exe (yerel test imzası Valid) 217B29C0FB0DFF9B354E30856134FA218865211A9F04597A256DEA64548D247F
+
+**Sonraki adım** — Uzak ağaç ve Actions kontrolü, izinli modellerle uçtan uca ses denemesi. Kurulum yapılmadı.
+
 ## 26 Aralık 2026 · 1.3.20 otomatik dil algılama ve ses profilleri
 
 **Başlangıç** — git fetch origin, status ve log ile 9f8abee doğrulandı. Önceki Actions bekliyordu. Yerel Mixkit kodu, eski günlük ve konsol kayıtları korundu. Yerel kurulum Mixkit değişikliğini içeriyor, commit dışında tutuldu.

@@ -404,7 +404,7 @@ fn resolve_local_languages(
             }
             .into()
         });
-    let dst = if matches!(settings.local.mt, models::Mt::Hy | models::Mt::Hy7) {
+    let dst = if matches!(settings.local.mt, models::Mt::Hy | models::Mt::Hy7 | models::Mt::Nllb | models::Mt::Plamo | models::Mt::Vox | models::Mt::Gemma) {
         source_lang_short(target).ok_or("Unsupported target language")?
     } else {
         models::language_code(target)
@@ -1662,6 +1662,8 @@ pub fn trim_pcm_silence(samples: &[f32], channels: usize, sample_rate: u32) -> V
 mod gpu;
 #[path = "dubbing/local.rs"]
 mod local;
+#[path = "dubbing/translation_worker.rs"]
+mod translation_worker;
 #[path = "dubbing/models.rs"]
 pub(crate) mod models;
 #[path = "dubbing/offline.rs"]

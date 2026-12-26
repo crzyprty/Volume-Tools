@@ -19,12 +19,13 @@ pub(super) fn release() {
 enum Engine {
     Seq(Mt, Translator),
     Hy(Hy),
+    Worker(Mt, super::translation_worker::Worker),
 }
 pub(super) fn prepare(model: Mt) -> std::result::Result<(), String> {
     MODEL.with(|slot| {
         let mut slot = slot.borrow_mut();
         let same = match slot.as_ref() {
-            Some(Engine::Seq(current, _)) => *current == model,
+            Some(Engine::Worker(current, _)) | Some(Engine::Seq(current, _)) => *current == model,
             Some(Engine::Hy(t)) => model == t.id,
             None => false,
         };
@@ -34,6 +35,8 @@ pub(super) fn prepare(model: Mt) -> std::result::Result<(), String> {
             *slot = Some(
                 match model {
                     Mt::Hy | Mt::Hy7 => Hy::load(&dir, model).map(Engine::Hy),
+                    mt if mt.python() => super::translation_worker::Worker::start(&dir)
+                        .map(|worker| Engine::Worker(mt, worker)).map_err(Into::into),
                     mt => Translator::load(&dir, mt).map(|t| Engine::Seq(mt, t)),
                 }
                 .map_err(|e| format!("Local model: {e}"))?,
@@ -48,6 +51,7 @@ pub(super) fn translate(
     dst: &str,
     model: Mt,
 ) -> std::result::Result<String, String> {
+    model.validate_languages(Some(src), dst)?;
     let model = model.route(Some(src), dst);
     if let Some(pair) = model.pair() {
         let src = src.split('-').next().unwrap_or(src);
@@ -63,6 +67,11 @@ pub(super) fn translate(
     MODEL.with(|slot| {
         let mut slot = slot.borrow_mut();
         match slot.as_mut().unwrap() {
+            Engine::Worker(_, worker) => {
+                let result = worker.translate(text, src, dst);
+                if result.is_err() { *slot = None; }
+                return result;
+            }
             Engine::Seq(_, t) => t.run(text, src, dst),
             Engine::Hy(t) => t.run(text, dst),
         }
@@ -101,6 +110,7 @@ pub(super) fn session(path: &Path) -> Result<Session> {
         .commit_from_file(path)?)
 }
 struct Translator {
+    nllb: bool,
     pair: Option<&'static models::Pair>,
     tokenizer: Tokenizer,
     encoder: Session,
@@ -129,7 +139,7 @@ impl Translator {
                 .ok_or("Missing unknown token")?;
             json["model"]["unk_id"] = unk.into();
         }
-        if mt.pair().is_none() {
+        if mt.pair().is_none() && mt != Mt::Nllb {
             let model = &mut json["model"];
             let mut merges = model["merges"].take();
             let vocab = model["vocab"].as_object().ok_or("Missing vocabulary")?;
@@ -150,6 +160,7 @@ impl Translator {
         }
         let files = mt.pack().1;
         Ok(Self {
+            nllb: mt == Mt::Nllb,
             pair: mt.pair(),
             tokenizer: Tokenizer::from_bytes(serde_json::to_vec(&json)?)?,
             encoder: session(files.iter().find(|f| f.name.starts_with("encoder_model")).unwrap().name)?,
@@ -157,6 +168,12 @@ impl Translator {
         })
     }
     fn lang(&self, code: &str) -> Result<i64> {
+        if self.nllb {
+            let token = super::translation_worker::language(code)
+                .ok_or_else(|| format!("Unknown language: {code}"))?;
+            return self.tokenizer.token_to_id(token).map(i64::from)
+                .ok_or_else(|| format!("Unsupported NLLB language: {code}").into());
+        }
         let code = match code.split('-').next().unwrap_or(code) {
             "nb" | "nn" => "no",
             "cmn" => "zh",
@@ -179,7 +196,7 @@ impl Translator {
                 vec![2, self.lang(dst)?],
                 12,
                 16,
-                128004,
+                if self.nllb { 256001 } else { 128004 },
             )
         };
         let sentence = self.tokenizer.encode(text, false)?;
@@ -480,4 +497,15 @@ fn opus_translation() {
         eprintln!("{src}-{dst} {r}");
         assert!(r.to_lowercase().contains(word));
     }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "Requires validated local translation files"]
+fn selected_translation_smoke() {
+    let id: Mt = serde_json::from_value(serde_json::Value::String(std::env::var("VT_TEST_MT").unwrap())).unwrap();
+    let (dst, expected) = if id == Mt::Plamo { ("de", "bahnhof") } else { ("tr", "tren") };
+    let output = translate("Where is the train station?", "en", dst, id).unwrap();
+    assert!(output.to_lowercase().contains(expected), "{id:?}: {output}");
+    release();
 }

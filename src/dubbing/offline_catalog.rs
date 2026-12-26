@@ -1,6 +1,6 @@
 // Pinned sherpa-onnx release assets. The package ID is independent of menu order.
 const OMNI_LARGE: Archive = Archive {
-    label: "Omnilingual 1B v2",
+    label: "Omnilingual CTC 1B v2",
     details: "1,600+ langs · Set source · 787 MB",
     languages: "*",
     files: &[
@@ -100,7 +100,7 @@ const COHERE: Archive = Archive {
     },
 };
 const OMNI: Archive = Archive {
-    label: "Omnilingual ASR 300M",
+    label: "Omnilingual CTC 300M v2",
     details: "Multilingual · Set source · 292 MB",
     languages: "*",
     files: &[

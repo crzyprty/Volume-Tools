@@ -5,6 +5,7 @@ pub(super) struct Pair {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mt {
+ Index2, Gemma, Plamo, Madlad, Vox, Nllb, Index9,
  #[default] M2M, Hy, Hy7, Opus, M2Fp32, M2Fp16, M2Q4, M2Bnb4, M2Int8, M2Uint8,
  OpusArEn,
  OpusCsEn,
@@ -36,6 +37,13 @@ pub enum Mt {
 }
 impl Mt {
  pub const MENU:&'static [(Self,&'static str,&'static str)]=&[
+    (Self::Index2,"Index-Translate 2B","4.57 GB · Python 3.12"),
+    (Self::Gemma,"TranslateGemma 4B","8.64 GB · HF access · Python 3.12"),
+    (Self::Plamo,"PLaMo 3 Translate 0.8B","1.78 GB · Python 3.12"),
+    (Self::Madlad,"MADLAD-400 3B","11.78 GB · Python 3.12"),
+    (Self::Vox,"VoxNexus-MT 0.6B","1.28 GB · HF access · Python 3.12"),
+    (Self::Nllb,"NLLB-200 600M","912 MB · CPU · Non-commercial"),
+    (Self::Index9,"Index-Translate 9B","19.33 GB · Python 3.12"),
     (Self::Opus,"OPUS","Selected pair only · Auto or unavailable pair uses M2M100"),
     (Self::M2Fp32,"M2M100 FP32","2482 MB · Multilingual · CPU"),
     (Self::M2Fp16,"M2M100 FP16","1244 MB · Multilingual · CPU"),
@@ -75,7 +83,7 @@ impl Mt {
     (Self::OpusZhEn,"OPUS ZH → EN","119 MB · Only ZH → EN · CPU INT8"),
 ];pub(super) fn pair(self)->Option<&'static Pair> {
  match self {
-    Self::Opus|Self::M2Fp32|Self::M2Fp16|Self::M2Q4|Self::M2Bnb4|Self::M2Int8|Self::M2Uint8|Self::M2M|Self::Hy|Self::Hy7=>None,
+    Self::Index2|Self::Gemma|Self::Plamo|Self::Madlad|Self::Vox|Self::Nllb|Self::Index9|Self::Opus|Self::M2Fp32|Self::M2Fp16|Self::M2Q4|Self::M2Bnb4|Self::M2Int8|Self::M2Uint8|Self::M2M|Self::Hy|Self::Hy7=>None,
     Self::OpusArEn=>Some(&Pair{source:"ar",target:"en",start:62833,folder:"opus-ar-en",files:&[
     Model {name:"decoder_model_merged_quantized.onnx", bytes:59094632, sha256:"cdb25ae736afe9d48035b0ea311ab4b25f315810fab7f3c6f6cb0d8d87af35fa", url:"https://huggingface.co/Xenova/opus-mt-ar-en/resolve/09c7556866400dcc53562ba8d7035119e7d9a2c1/onnx/decoder_model_merged_quantized.onnx"},
     Model {name:"encoder_model_quantized.onnx", bytes:51790238, sha256:"d9b0d612acff86cf87634b49bda566d1ef39b312837de549786ea18fecefc708", url:"https://huggingface.co/Xenova/opus-mt-ar-en/resolve/09c7556866400dcc53562ba8d7035119e7d9a2c1/onnx/encoder_model_quantized.onnx"},
@@ -215,6 +223,13 @@ impl Mt {
  }
  pub(super) fn pack(self)->(&'static str,&'static [Model]){
     match self {
+    Self::Index2=>("index-2b",INDEX2),
+    Self::Gemma=>("gemma-4b",GEMMA),
+    Self::Plamo=>("plamo-08b",PLAMO),
+    Self::Madlad=>("madlad-3b",MADLAD),
+    Self::Vox=>("vox-06b",VOX),
+    Self::Nllb=>("nllb-600m",NLLB),
+    Self::Index9=>("index-9b",INDEX9),
     Self::Opus=>self.saved_route().pack(),
     Self::M2Fp32=>("m2m100-418m-fp32-v2",&[
         MT[0],

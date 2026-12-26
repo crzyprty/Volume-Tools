@@ -440,7 +440,7 @@ fn render_speech_models(
     ui: &mut egui::Ui,
     choices: &mut dubbing::models::Choices,
     smart: &mut dubbing::models::SmartMatch,
-    source: Option<&str>,
+    source_tag: &mut String,
     target: &str,
     provider: impl FnOnce(&mut egui::Ui),
 ) {
@@ -513,12 +513,13 @@ fn render_speech_models(
             .on_hover_text(tooltip);
     }
     ui.spacing_mut().item_spacing = Vec2::new(12., 2.);
+    let source = TARGET_LANGUAGES.iter().find(|row| row.0 == *source_tag).map(|row| row.0);
     let before = *choices;
     ui.columns(2, |cols| {
         cols[0].label(RichText::new("Provider").size(11.5).color(MUTED));
         provider(&mut cols[0]);
         pick(&mut cols[1], "Speech", &mut choices.asr, Asr::MENU, Asr::PICKS,
-            |asr| models::Choices { asr, ..before }.validate_speech(source).err());
+            |_| None);
     });
     if choices.asr != before.asr {
         smart.apply(choices, source, target);
@@ -526,7 +527,8 @@ fn render_speech_models(
     let matched = *choices;
     ui.add_space(3.);
     ui.columns(2, |cols| {
-        pick(&mut cols[0], "Translate", &mut choices.mt, Mt::MENU, Mt::PICKS, |_| None);
+        pick(&mut cols[0], "Translate", &mut choices.mt, Mt::MENU, Mt::PICKS,
+            |mt| mt.validate_languages(source, target).err());
         pick(&mut cols[1], "Voice", &mut choices.voice, Voice::MENU, Voice::picks_for(target),
             |voice| models::Choices { voice, ..matched }.validate_voice(target).err());
     });
@@ -535,12 +537,12 @@ fn render_speech_models(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.;
         let toggled = ui.checkbox(&mut smart.enabled, RichText::new("Smart Match").size(11.5))
-            .on_hover_text("Match translation and voice when speech or languages change. Manual choices stay fixed.")
+            .on_hover_text("Match translation and voice when speech or languages change. Turn off and on to reset manual choices.")
             .changed();
-        let reset = ui.add_enabled(smart.enabled, egui::Button::new(RichText::new("Rematch").size(11.)).small())
-            .on_hover_text("Replace manual choices with recommendations").clicked();
-        if reset { *smart = Default::default(); }
-        if reset || toggled { smart.apply(choices, source, target); }
+        if toggled && smart.enabled {
+            *smart = Default::default();
+            smart.apply(choices, source, target);
+        }
         if smart.enabled && (smart.keep_mt || smart.keep_voice) {
             let fixed = match (smart.keep_mt, smart.keep_voice) {
                 (true,true) => "Both fixed",
@@ -549,21 +551,24 @@ fn render_speech_models(
             };
             ui.label(RichText::new(fixed).color(MUTED).size(11.));
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let id = ui.id().with("download-size");
-            let key = (*choices, source.map(str::to_owned), target.to_owned(), models::busy());
-            let mut cached = ui.data_mut(|d| d.get_temp::<((models::Choices, Option<String>, String, bool), Option<u64>)>(id));
-            if cached.as_ref().is_none_or(|v| v.0 != key) {
-                cached = Some((key, choices.download_bytes(source, target)));
-                ui.data_mut(|d| d.insert_temp(id, cached.clone().unwrap()));
-            }
-            if let Some(bytes) = cached.and_then(|v| v.1) {
-                let size = if bytes >= 1_000_000_000 { format!("{:.2} GB", bytes as f64 / 1e9) }
-                    else { format!("{} MB", bytes.div_ceil(1_000_000)) };
-                ui.label(RichText::new(format!("Download ~{size}")).size(11.).color(MUTED))
-                    .on_hover_text("Estimated missing files. Save verifies the packages when Update is enabled.");
-            }
-        });
+        if choices.asr.needs_source() {
+            let selected = TARGET_LANGUAGES.iter().find(|row| row.0 == *source_tag)
+                .map_or("Set source", |row| row.1);
+            egui::ComboBox::from_id_salt("speech_source").width(105.).truncate()
+                .selected_text(selected).show_ui(ui, |ui| {
+                    for (tag, label, _) in TARGET_LANGUAGES {
+                        if choices.validate_speech(Some(tag)).is_ok()
+                            && ui.selectable_label(tag == *source_tag, label).clicked() {
+                            *source_tag = tag.to_owned();
+                            save_source_language(tag);
+                            smart.apply(choices, Some(tag), target);
+                        }
+                    }
+                });
+        }
+        if let Some(url) = choices.mt.access_page() {
+            ui.hyperlink_to("Model access", url).on_hover_text("Accept the model terms, then set HF_TOKEN before starting Volume Tools.");
+        }
     });
 }
 
@@ -624,11 +629,11 @@ fn render_dubbing_settings_body(
     if previous == Provider::Local {
         let before = settings.local;
         let old_smart = settings.smart;
-        let spoken = (source != SOURCE_LANGUAGE_AUTO).then_some(source.as_str());
-        render_speech_models(ui, &mut settings.local, &mut settings.smart, spoken, target, |ui| {
+        let previous_source = source.clone();
+        render_speech_models(ui, &mut settings.local, &mut settings.smart, source, target, |ui| {
             provider_picker(ui, &mut settings.provider);
         });
-        if previous != settings.provider || before != settings.local || old_smart != settings.smart {
+        if previous != settings.provider || before != settings.local || old_smart != settings.smart || previous_source != *source {
             *status = None;
         }
         if previous != settings.provider {
@@ -9918,9 +9923,11 @@ mod tests {
                     egui::Shape::Text(text) => Some(text.galley.text()),
                     _ => None,
                 }).collect();
-                for label in ["Provider", "Speech", "Translate", "Voice", "Smart Match", "Rematch", "Save"] {
+                for label in ["Provider", "Speech", "Translate", "Voice", "Smart Match", "Save"] {
                     assert!(labels.contains(&label), "Missing {label} in {labels:?}");
                 }
+                assert!(!labels.contains(&"Rematch"));
+                assert!(!labels.iter().any(|label| label.starts_with("Download ~")));
                 assert!(!labels.contains(&"All models"));
             }
             assert!(
